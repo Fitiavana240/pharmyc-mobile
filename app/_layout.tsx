@@ -1,24 +1,37 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { Stack } from 'expo-router';
+// app/_layout.tsx
+import React, { useEffect } from 'react';
+import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import 'react-native-reanimated';
-
-import { useColorScheme } from '@/hooks/use-color-scheme';
-
-export const unstable_settings = {
-  anchor: '(tabs)',
-};
+import { DeviseProvider } from '../src/context/DeviseContext';
+import { AuthProvider } from '../src/context/AuthContext';
+import { NavigationHistoryProvider } from '../src/context/NavigationHistoryContext';
+import { setRouter } from '../src/navigation/RootNavigation';
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  const router = useRouter();
+
+  useEffect(() => {
+    setRouter(router);
+  }, [router]);
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-      </Stack>
-      <StatusBar style="auto" />
-    </ThemeProvider>
+    <DeviseProvider>
+      <AuthProvider>
+        <NavigationHistoryProvider>
+          <StatusBar style="dark" />
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="index" />
+            <Stack.Screen name="presentation" />
+            <Stack.Screen name="login" />
+            <Stack.Screen name="inscription" />
+            <Stack.Screen name="confirmation" />
+            <Stack.Screen name="creer-pharmacie" />
+            <Stack.Screen name="mot-de-passe-oublie" />
+            <Stack.Screen name="reset-confirmation" />
+            <Stack.Screen name="(app)" options={{ headerShown: false }} />
+          </Stack>
+        </NavigationHistoryProvider>
+      </AuthProvider>
+    </DeviseProvider>
   );
 }

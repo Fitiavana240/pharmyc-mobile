@@ -8,6 +8,15 @@
     "scheme": "pharmycmobile",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+    "updates": {
+      "enabled": true,
+      "url": "https://u.expo.dev/f6b2de1c-553d-40b7-83bc-89a67c914c92",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 3000
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "ios": {
       "supportsTablet": true
     },
@@ -41,7 +50,8 @@
         }
       ],
       "@react-native-community/datetimepicker",
-      "expo-sqlite"
+      "expo-sqlite",
+      "expo-updates"
     ],
     "experiments": {
       "typedRoutes": true,

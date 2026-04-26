@@ -17,6 +17,7 @@ import { formatDate } from '../../../src/utils/formatters';
 import { COLORS } from '../../../src/constants/colors';
 import { ROLES } from '../../../src/constants/roles';
 import { BonCommande, Fournisseur, PrixFournisseurItem } from '@/src/types';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 //import { useBackNavigation } from '../../../src/hooks/useBackNavigation';
 
 type TabType = 'infos' | 'bons' | 'produits';
@@ -25,7 +26,7 @@ export default function FournisseurDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const fournisseurId = parseInt(id, 10);
   const router = useRouter();
-  //const { goBack } = useBackNavigation('/(app)/fournisseurs');
+  const history = useNavigationHistory();
   const { user } = useAuth();
   const { format } = useDevise();
 
@@ -59,7 +60,7 @@ export default function FournisseurDetailScreen() {
     } catch (error: any) {
       if (error?.response?.status === 404) {
         Alert.alert('Erreur', 'Fournisseur introuvable');
-        router.back();
+        history.goBack();
       } else {
         Alert.alert('Erreur', 'Impossible de charger le fournisseur');
       }
@@ -162,7 +163,7 @@ export default function FournisseurDetailScreen() {
   };
 
   const handleReceptionnerBC = (bcId: number) => {
-    router.push(`/(app)/bons-commande/${bcId}/reception` as any);
+    history.push(`/(app)/bons-commande/${bcId}/reception` as any);
   };
 
   // Rendu des onglets
@@ -253,7 +254,7 @@ export default function FournisseurDetailScreen() {
         renderItem={({ item }) => (
           <TouchableOpacity
             style={s.bcCard}
-            onPress={() => router.push(`/(app)/bons-commande/${item.id}` as any)}
+            onPress={() => history.push(`/(app)/bons-commande/${item.id}` as any)}
           >
             <View style={s.bcHeader}>
               <Text style={s.bcCode}>{item.code}</Text>
@@ -315,7 +316,7 @@ export default function FournisseurDetailScreen() {
           {canEdit && (
             <TouchableOpacity
               style={s.addProduitBtn}
-              onPress={() => router.push(`/(app)/fournisseurs/${fournisseurId}/prix` as any)}
+              onPress={() => history.push(`/(app)/fournisseurs/${fournisseurId}/prix` as any)}
             >
               <Text style={s.addProduitBtnText}>Ajouter un produit</Text>
             </TouchableOpacity>
@@ -350,7 +351,7 @@ export default function FournisseurDetailScreen() {
               <View style={s.produitActions}>
                 <TouchableOpacity
                   style={s.produitActionBtn}
-                  onPress={() => router.push(`/(app)/fournisseurs/${fournisseurId}/prix?produitId=${item.id_produit}` as any)}
+                  onPress={() => history.push(`/(app)/fournisseurs/${fournisseurId}/prix?produitId=${item.id_produit}` as any)}
                 >
                   <Ionicons name="pencil" size={14} color={COLORS.info} />
                   <Text style={s.produitActionText}>Modifier prix</Text>
@@ -387,7 +388,7 @@ export default function FournisseurDetailScreen() {
     <View style={s.container}>
       {/* Header */}
       <View style={s.header}>
-        <TouchableOpacity onPress={router.back}>
+        <TouchableOpacity onPress={history.goBack}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={s.headerTitle} numberOfLines={1}>

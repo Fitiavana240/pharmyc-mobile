@@ -24,7 +24,7 @@ import { SearchBar }  from '../../../src/components/shared/SearchBar';
 import { EmptyState } from '../../../src/components/shared/EmptyState';
 import { COLORS }     from '../../../src/constants/colors';
 import { useDevise }  from '../../../src/context/DeviseContext';
-//import { useBackNavigation } from '../../../src/hooks/useBackNavigation';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 // ─── Types ───────────────────────────────────────────────────
 type Unite = 'boite' | 'plaquette' | 'piece';
@@ -71,7 +71,7 @@ function cartKey(produitId: number, unite: Unite): string {
 // ─────────────────────────────────────────────────────────────
 export default function AjouterVenteScreen() {
   const router = useRouter();
-  //const { goBack } = useBackNavigation('/(app)/ventes');
+  const history = useNavigationHistory();
   const { format }  = useDevise();
 
   const [produits,  setProduits]  = useState<Produit[]>([]);
@@ -317,7 +317,7 @@ export default function AjouterVenteScreen() {
       Alert.alert(
         '✅ Vente confirmée !',
         `Total : ${format(total)}${selectedClient ? `\nClient : ${selectedClient.nom}` : '\nClient anonyme'}`,
-        [{ text: 'OK', onPress: () => router.replace('/(app)/ventes') }],
+        [{ text: 'OK', onPress: () => history.replace('/(app)/ventes') }],
       );
     } catch (e: any) {
       Alert.alert('Erreur', e.response?.data?.detail || 'Erreur lors de la vente');
@@ -347,7 +347,7 @@ export default function AjouterVenteScreen() {
 
         {/* ── Header ── */}
         <View style={s.header}>
-          <TouchableOpacity onPress={router.back}>
+          <TouchableOpacity onPress={history.goBack}>
             <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
           </TouchableOpacity>
           <Text style={s.title}>Nouvelle vente</Text>

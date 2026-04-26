@@ -267,7 +267,7 @@ export default function ProduitDetailScreen() {
 
             <TouchableOpacity
               style={[sd.actionBtn, { backgroundColor: '#eff6ff' }]}
-              onPress={() => history.push(`/(app)/produits/modifier/${id}` as any)}
+              onPress={() => history.push(`/(app)/produits/modifier/${id}`)}
             >
               <Ionicons name="create" size={26} color={COLORS.primary} />
               <Text style={[sd.actionText, { color: COLORS.primary }]}>Modifier</Text>

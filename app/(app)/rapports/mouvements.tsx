@@ -17,9 +17,11 @@ import { Ionicons }       from '@expo/vector-icons';
 import { rapportService } from '../../../src/services/rapportService';
 import { formatDate }     from '../../../src/utils/formatters';
 import { COLORS }         from '../../../src/constants/colors';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 export default function RapportMouvementsScreen() {
   const router    = useRouter();
+  const history   = useNavigationHistory();
   const today     = new Date();
   const firstDay  = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split('T')[0];
 
@@ -52,7 +54,7 @@ export default function RapportMouvementsScreen() {
 
       {/* ── Header ── */}
       <View style={rmv.header}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => history.goBack()}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={rmv.title}>Mouvements de stock</Text>

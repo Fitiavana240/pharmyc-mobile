@@ -23,7 +23,6 @@ import { ROLES }         from '../../../src/constants/roles';
 import { EmptyState }    from '../../../src/components/shared/EmptyState';
 import { formatDateTime} from '../../../src/utils/formatters';
 import { Vente }         from '../../../src/types';
-import { useBackNavigation } from '@/src/hooks/useBackNavigation';
 //import { useBackNavigation } from '@/src/hooks/useBackNavigation';
  
 // Filtres visibles selon le rôle

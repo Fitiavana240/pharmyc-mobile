@@ -5,10 +5,13 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../../src/context/AuthContext';
 import { COLORS } from '../../../src/constants/colors';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
+
 
 export default function SubscriptionExpiredScreen() {
   const { logout } = useAuth();
   const router     = useRouter();
+  const history    = useNavigationHistory();
 
   // ✅ Récupérer le statut passé par AuthContext lors de la redirection
   const { statut } = useLocalSearchParams<{ statut?: string }>();
@@ -16,7 +19,7 @@ export default function SubscriptionExpiredScreen() {
 
   const handleLogout = async () => {
     await logout();
-    router.replace('/login');
+    history.replace('/login');
   };
 
   return (

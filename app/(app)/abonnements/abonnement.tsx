@@ -11,13 +11,11 @@ import { useAuth } from '../../../src/context/AuthContext';
 import { COLORS } from '../../../src/constants/colors';
 import { formatDate, formatDateTime } from '../../../src/utils/formatters';
 import { useDevise } from '../../../src/context/DeviseContext';
-import { useBackNavigation } from '../../../src/hooks/useBackNavigation';
 import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 export default function MonAbonnementScreen() {
   const router     = useRouter();
   const history = useNavigationHistory();
-  const { goBack } = useBackNavigation('/(app)/dashboard');
   const { format } = useDevise();
 
   // ✅ Récupérer le statut passé par AuthContext si redirigé depuis login
@@ -142,7 +140,7 @@ export default function MonAbonnementScreen() {
     <ScrollView style={styles.container}>
       {/* ── Header ── */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={goBack}>
+        <TouchableOpacity onPress={history.goBack}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={styles.title}>Mon abonnement</Text>

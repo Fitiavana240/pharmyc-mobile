@@ -1,10 +1,11 @@
 //app/(app)/factures/[id].tsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   ActivityIndicator, Alert, Linking, Share, Platform,
+  BackHandler,
 } from 'react-native';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { factureService } from '../../../src/services/factureService';
 import { Facture } from '../../../src/types';
@@ -34,6 +35,17 @@ export default function FactureDetailScreen() {
   const [fetchingUrl, setFetchingUrl] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
 
+  useFocusEffect(
+  useCallback(() => {
+    const onBackPress = () => {
+      history.goBack();
+      return true; // empêche la navigation par défaut
+    };
+    const backHandler = BackHandler.addEventListener('hardwareBackPress', onBackPress);
+    return () => backHandler.remove(); // ⬅️ méthode correcte
+  }, [history])
+);
+  
   useEffect(() => {
     if (!numericId) { history.goBack(); return; }
     factureService.getFacture(numericId)
@@ -56,6 +68,8 @@ export default function FactureDetailScreen() {
       setPdfUrl(null);
     }
   }, [facture?.pdf_url]);
+
+  
 
   const handleGenererPdf = async () => {
     if (!numericId) return;

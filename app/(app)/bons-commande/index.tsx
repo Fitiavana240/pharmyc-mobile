@@ -15,11 +15,13 @@ import { bonCommandeService } from '@/src/services/bonCommandeService';
 import { produitService } from '@/src/services/produitService';
 import { BonCommande } from '@/src/types';
 import { formatDate } from '@/src/utils/formatters';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 const STATUTS = ['Tous', 'brouillon', 'envoye', 'partiellement_recu', 'recu', 'annule'];
 
 export default function BonsCommandeScreen() {
   const router        = useRouter();
+  const history       = useNavigationHistory();
   const { format }    = useDevise();
 
   const [bons,         setBons]         = useState<BonCommande[]>([]);
@@ -68,7 +70,7 @@ export default function BonsCommandeScreen() {
       }
 
       // Naviguer vers "ajouter" en passant les produits pré-remplis
-      router.push({
+      history.push({
         pathname: '/(app)/bons-commande/ajouter',
         params: { preselectLowStock: 'true' },
       } as any);
@@ -94,7 +96,7 @@ export default function BonsCommandeScreen() {
         <Text style={bcs.title}>Bons de commande</Text>
         <TouchableOpacity
           style={bcs.addBtn}
-          onPress={() => router.push('/(app)/bons-commande/ajouter' as any)}
+          onPress={() => history.push('/(app)/bons-commande/ajouter' as any)}
         >
           <Ionicons name="add" size={22} color="#fff" />
         </TouchableOpacity>
@@ -166,7 +168,7 @@ export default function BonsCommandeScreen() {
         renderItem={({ item }) => (
           <TouchableOpacity
             style={bcs.card}
-            onPress={() => router.push(`/(app)/bons-commande/${item.id}` as any)}
+            onPress={() => history.push(`/(app)/bons-commande/${item.id}` as any)}
             activeOpacity={0.75}
           >
             <View style={bcs.cardTop}>

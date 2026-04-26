@@ -14,10 +14,11 @@ import { formatCurrency, formatDate, formatDateTime } from '../../../src/utils/f
 import { StatutBadge } from '../../../src/components/shared/StatutBadge';
 import { COLORS } from '../../../src/constants/colors';
 import { parseId } from '../../../src/utils/parseId';
-//import { useBackNavigation } from '@/src/hooks/useBackNavigation';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
  
 export default function ClientDetailScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const { id } = useLocalSearchParams<{ id: string }>();
   const numericId = parseId(id);  // null si invalide
   const [client, setClient] = useState<Client | null>(null);
@@ -30,7 +31,7 @@ export default function ClientDetailScreen() {
       setClient(res.data);
     } catch {
       Alert.alert('Erreur', 'Client introuvable');
-      router.back();
+      history.goBack();
     } finally {
       setLoading(false);
     }
@@ -50,7 +51,7 @@ export default function ClientDetailScreen() {
   }, [id]);
  
   useEffect(() => {
-  if (!numericId) { router.back(); return; }
+  if (!numericId) { history.goBack(); return; }
   load();
 }, [numericId]);
  
@@ -66,7 +67,7 @@ export default function ClientDetailScreen() {
           onPress: async () => {
             try {
               await clientService.deleteClient(Number(id));
-              router.back();
+              history.goBack();
             } catch (e: any) {
               Alert.alert('Erreur', e.response?.data?.detail || 'Impossible de supprimer');
             }
@@ -96,14 +97,14 @@ export default function ClientDetailScreen() {
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
       {/* Header */}
       <View style={cd.header}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => history.goBack()}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={cd.title} numberOfLines={1}>{client.nom}</Text>
         <View style={cd.headerActions}>
           <TouchableOpacity
             style={cd.actionBtn}
-            onPress={() => router.push(`/(app)/clients/${id}/modifier` as any)}
+            onPress={() => history.push(`/(app)/clients/${id}/modifier`)}
           >
             <Ionicons name="pencil" size={18} color={COLORS.primary} />
           </TouchableOpacity>
@@ -208,7 +209,7 @@ export default function ClientDetailScreen() {
         {/* Bouton nouvelle vente */}
         <TouchableOpacity
           style={cd.newVenteBtn}
-          onPress={() => router.push('/(app)/ventes/ajouter')}
+          onPress={() => history.push('/(app)/ventes/ajouter')}
         >
           <Ionicons name="cart-outline" size={20} color="#fff" />
           <Text style={cd.newVenteBtnText}>Nouvelle vente pour ce client</Text>
@@ -230,7 +231,7 @@ export default function ClientDetailScreen() {
             <TouchableOpacity
               key={v.id}
               style={cd.venteRow}
-              onPress={() => router.push(`/(app)/ventes/${v.id}` as any)}
+              onPress={() => history.push(`/(app)/ventes/${v.id}`)}
             >
               <View style={cd.venteLeft}>
                 <Text style={cd.venteCode}>{v.code}</Text>

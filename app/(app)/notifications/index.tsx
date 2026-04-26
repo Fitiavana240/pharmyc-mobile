@@ -51,7 +51,6 @@ function matchFiltre(type: string, filtre: string): boolean {
 }
 
 export default function NotificationsScreen() {
-  const router = useRouter();
 
   const history = useNavigationHistory();
   const [toutes,     setToutes]     = useState<any[]>([]);
@@ -145,7 +144,7 @@ export default function NotificationsScreen() {
               <Text style={ns.readAllText}>Tout lire</Text>
             </TouchableOpacity>
           )}
-          <TouchableOpacity style={ns.msgBtn} onPress={() => router.push('/(app)/messages' as any)}>
+          <TouchableOpacity style={ns.msgBtn} onPress={() => history.push('/(app)/messages' as any)}>
             <Ionicons name="chatbubbles-outline" size={22} color={COLORS.secondary} />
           </TouchableOpacity>
         </View>
@@ -184,7 +183,7 @@ export default function NotificationsScreen() {
       />
 
       {/* ── Bannière Messages ── */}
-      <TouchableOpacity style={ns.msgBanner} onPress={() => router.push('/(app)/messages' as any)}>
+      <TouchableOpacity style={ns.msgBanner} onPress={() => history.push('/(app)/messages' as any)}>
         <View style={ns.msgBannerIcon}>
           <Ionicons name="chatbubbles" size={20} color={COLORS.primary} />
         </View>

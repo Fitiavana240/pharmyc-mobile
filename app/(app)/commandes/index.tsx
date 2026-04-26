@@ -13,9 +13,11 @@ import { formatDateTime }  from '../../../src/utils/formatters';
 import { EmptyState }      from '../../../src/components/shared/EmptyState';
 import { COLORS }          from '../../../src/constants/colors';
 import { useDevise }       from '../../../src/context/DeviseContext';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 export default function CommandesScreen() {
   const router     = useRouter();
+  const history    = useNavigationHistory();
   const { format } = useDevise();
 
   const [commandes,  setCommandes]  = useState<Vente[]>([]);
@@ -56,7 +58,7 @@ export default function CommandesScreen() {
         <Text style={cm.title}>Commandes</Text>
         <TouchableOpacity
           style={cm.addBtn}
-          onPress={() => router.push('/(app)/ventes/ajouter' as any)}
+          onPress={() => history.push('/(app)/ventes/ajouter' as any)}
         >
           <Ionicons name="add" size={22} color="#fff" />
         </TouchableOpacity>
@@ -112,7 +114,7 @@ export default function CommandesScreen() {
         renderItem={({ item }) => (
           <TouchableOpacity
             style={cm.card}
-            onPress={() => router.push(`/(app)/ventes/${item.id}` as any)}
+            onPress={() => history.push(`/(app)/ventes/${item.id}` as any)}
             activeOpacity={0.75}
           >
             <View style={[

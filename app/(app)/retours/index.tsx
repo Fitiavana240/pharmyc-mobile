@@ -16,9 +16,11 @@ import { formatCurrency, formatDateTime } from '../../../src/utils/formatters';
 import { StatutBadge } from '../../../src/components/shared/StatutBadge';
 import { EmptyState } from '../../../src/components/shared/EmptyState';
 import { COLORS } from '../../../src/constants/colors';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
  
 export default function RetoursScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const [retours, setRetours] = useState<Retour[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -44,7 +46,7 @@ export default function RetoursScreen() {
     <View style={rts.container}>
       <View style={rts.header}>
         <Text style={rts.title}>Retours produit</Text>
-        <TouchableOpacity style={rts.addBtn} onPress={() => router.push('/(app)/retours/ajouter' as any)}>
+        <TouchableOpacity style={rts.addBtn} onPress={() => history.push('/(app)/retours/ajouter')}>
           <Ionicons name="add" size={22} color="#fff" />
         </TouchableOpacity>
       </View>
@@ -70,7 +72,7 @@ export default function RetoursScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}
         ListEmptyComponent={<EmptyState icon="return-down-back-outline" title="Aucun retour" subtitle="Aucun retour produit enregistré" />}
         renderItem={({ item }) => (
-          <TouchableOpacity style={rts.card} onPress={() => router.push(`/(app)/retours/${item.id}` as any)}>
+          <TouchableOpacity style={rts.card} onPress={() => history.push(`/(app)/retours/${item.id}` as any)}>
             <View style={rts.cardTop}>
               <Text style={rts.code}>{item.code}</Text>
               <StatutBadge statut={item.statut} />

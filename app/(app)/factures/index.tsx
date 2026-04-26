@@ -13,6 +13,7 @@ import { StatutBadge }     from '../../../src/components/shared/StatutBadge';
 import { EmptyState }      from '../../../src/components/shared/EmptyState';
 import { COLORS }          from '../../../src/constants/colors';
 import { useDevise }       from '../../../src/context/DeviseContext';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 const FILTRES = [
   { key: 'tous',     label: 'Toutes'   },
@@ -29,6 +30,7 @@ const TYPE_ICON: Record<string, string> = {
 
 export default function FacturesScreen() {
   const router     = useRouter();
+  const history    = useNavigationHistory();
   const { format } = useDevise();
 
   const [factures,   setFactures]   = useState<Facture[]>([]);
@@ -113,7 +115,7 @@ export default function FacturesScreen() {
           return (
             <TouchableOpacity
               style={fs.card}
-              onPress={() => router.push(`/(app)/factures/${item.id}` as any)}
+              onPress={() => history.push(`/(app)/factures/${item.id}` as any)}
               activeOpacity={0.75}
             >
               <View style={[fs.iconBox, item.statut === 'annulee' && { opacity: 0.4 }]}>

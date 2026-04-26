@@ -1,4 +1,5 @@
 // app/(app)/bons-commande/[id].tsx — Pharmy-C v4.3
+// MODIFICATION : synchronisation automatique des prix fournisseur lors de l'édition du brouillon
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
@@ -18,7 +19,7 @@ import { StatutBadge }           from '../../../src/components/shared/StatutBadg
 import { COLORS }                from '../../../src/constants/colors';
 import { parseId }               from '../../../src/utils/parseId';
 import { useDevise }             from '../../../src/context/DeviseContext';
-//import { useBackNavigation } from '../../../src/hooks/useBackNavigation';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 // ─── Types ───────────────────────────────────────────────────
 interface LigneEdit {
@@ -27,7 +28,7 @@ interface LigneEdit {
   produit_nom: string;
   quantite:    string;
   prix_ht:     string;
-  prix_vente?: number;  // pour calcul marge
+  prix_vente?: number;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────
@@ -50,8 +51,8 @@ function couleurMarge(pct: number): string {
 // ═════════════════════════════════════════════════════════════
 export default function BonCommandeDetailScreen() {
   const router = useRouter();
-  
-  const { id }     = useLocalSearchParams<{ id: string }>();
+  const history = useNavigationHistory();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const numericId  = parseId(id);
   const { format } = useDevise();
 
@@ -74,8 +75,6 @@ export default function BonCommandeDetailScreen() {
   const [savingEdit,       setSavingEdit]       = useState(false);
   const [nextEditId,       setNextEditId]       = useState(1);
   const [loadingPrix,      setLoadingPrix]      = useState(false);
-
-  // FIX #1 : DateTimePicker
   const [editDateLivraison, setEditDateLivraison] = useState<Date | null>(null);
   const [showDatePicker,    setShowDatePicker]    = useState(false);
 
@@ -92,14 +91,14 @@ export default function BonCommandeDetailScreen() {
       setQtesRecues(init);
     } catch {
       Alert.alert('Erreur', 'Bon de commande introuvable');
-      router.back();
+      history.goBack();
     } finally {
       setLoading(false);
     }
   }, [numericId]);
 
   useEffect(() => {
-    if (!numericId) { router.back(); return; }
+    if (!numericId) { history.goBack(); return; }
     load();
   }, [numericId]);
 
@@ -125,7 +124,6 @@ export default function BonCommandeDetailScreen() {
 
     setEditTva(String(bc.taux_tva || 0));
 
-    // FIX #1 : convertir la date string en objet Date
     if (bc.date_livraison_prevue) {
       const d = new Date(String(bc.date_livraison_prevue).split('T')[0]);
       setEditDateLivraison(isNaN(d.getTime()) ? null : d);
@@ -138,7 +136,6 @@ export default function BonCommandeDetailScreen() {
     setEditing(true);
   };
 
-  // AJOUT #2 : charger prix fournisseur quand on change de fournisseur
   const chargerPrixFournisseur = useCallback(async (
     idFournisseur: number,
     lignes: LigneEdit[],
@@ -164,14 +161,12 @@ export default function BonCommandeDetailScreen() {
     }
   }, []);
 
-  // AJOUT #2 : quand on sélectionne un nouveau fournisseur en édition
   const handleSelectEditFournisseur = async (f: Fournisseur) => {
     setEditFournisseur(f);
     setEditFSearch('');
     await chargerPrixFournisseur(f.id, editLignes);
   };
 
-  // AJOUT #2 : quand on ajoute un produit en édition
   const handleAddEditProduit = async (p: Produit) => {
     const idFournisseur = editFournisseur?.id ?? bc?.id_fournisseur;
     let prixHT = '';
@@ -200,7 +195,7 @@ export default function BonCommandeDetailScreen() {
     setEditPSearch('');
   };
 
-  // ── Sauvegarder édition ───────────────────────────────────
+  // ── Sauvegarder édition + synchronisation prix fournisseur ──
   const handleSaveEdit = async () => {
     if (!bc || editLignes.length === 0) {
       Alert.alert('Erreur', 'Ajoutez au moins un produit');
@@ -213,6 +208,7 @@ export default function BonCommandeDetailScreen() {
     }
     setSavingEdit(true);
     try {
+      const fournisseurId = editFournisseur?.id ?? bc.id_fournisseur;
       const payload: any = {
         taux_tva:              parseFloat(editTva) || 0,
         date_livraison_prevue: editDateLivraison
@@ -228,9 +224,29 @@ export default function BonCommandeDetailScreen() {
       if (editFournisseur) payload.id_fournisseur = editFournisseur.id;
 
       await bonCommandeService.updateBonCommande(bc.id, payload);
+
+      // Synchronisation des prix fournisseur
+      if (fournisseurId) {
+        const upserts = editLignes.map(async (ligne) => {
+          const prix = parseFloat(ligne.prix_ht);
+          if (prix > 0) {
+            try {
+              await prixFournisseurService.upsert({
+                id_produit: ligne.id_produit,
+                id_fournisseur: fournisseurId,
+                prix_ht: prix,
+              });
+            } catch (e) {
+              console.warn(`Upsert échoué pour produit ${ligne.id_produit}`, e);
+            }
+          }
+        });
+        await Promise.all(upserts);
+      }
+
       setEditing(false);
       load();
-      Alert.alert('✅', 'Brouillon mis à jour !');
+      Alert.alert('✅', 'Brouillon mis à jour et prix fournisseur synchronisés !');
     } catch (e: any) {
       Alert.alert('Erreur', e.response?.data?.detail || 'Erreur modification');
     } finally {
@@ -247,7 +263,7 @@ export default function BonCommandeDetailScreen() {
           try {
             await bonCommandeService.deleteBonCommande(bc!.id);
             Alert.alert('Supprimé', 'Brouillon supprimé.');
-            router.back();
+            history.goBack();
           } catch (e: any) {
             Alert.alert('Erreur', e.response?.data?.detail || 'Erreur suppression');
           }
@@ -316,7 +332,6 @@ export default function BonCommandeDetailScreen() {
     ]);
   };
 
-  // AJOUT #4 : resync prix post-réception
   const handleSyncPrix = async () => {
     if (!bc) return;
     try {
@@ -339,7 +354,6 @@ export default function BonCommandeDetailScreen() {
   const canAnnuler   = !['recu', 'annule'].includes(bc.statut);
   const canSyncPrix  = ['recu', 'partiellement_recu'].includes(bc.statut);
 
-  // Filtres modal édition
   const filtEditF = editFSearch.trim()
     ? fournisseurs.filter(f => f.nom.toLowerCase().includes(editFSearch.toLowerCase())).slice(0, 5)
     : [];
@@ -350,7 +364,6 @@ export default function BonCommandeDetailScreen() {
       ).slice(0, 5)
     : [];
 
-  // Totaux édition + marges
   const editTotalHT  = editLignes.reduce((s, l) =>
     s + (parseFloat(l.quantite) || 0) * (parseFloat(l.prix_ht) || 0), 0
   );
@@ -361,9 +374,8 @@ export default function BonCommandeDetailScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
 
-      {/* ── Header ── */}
       <View style={bcd.header}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => history.goBack()}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <View style={bcd.headerCenter}>
@@ -379,7 +391,6 @@ export default function BonCommandeDetailScreen() {
 
       <ScrollView contentContainerStyle={bcd.body}>
 
-        {/* ── Résumé ── */}
         <View style={bcd.summaryCard}>
           <Text style={bcd.fournisseur}>
             {bc.fournisseur_nom || `Fournisseur #${bc.id_fournisseur}`}
@@ -430,7 +441,6 @@ export default function BonCommandeDetailScreen() {
           )}
         </View>
 
-        {/* ── Lignes ── */}
         <Text style={bcd.sectionTitle}>{`Articles commandés (${bc.lignes.length})`}</Text>
         {bc.lignes.map(ligne => {
           const progress = ligne.quantite_commandee > 0
@@ -446,7 +456,6 @@ export default function BonCommandeDetailScreen() {
                 <Text style={bcd.lignePrix}>{format(ligne.prix_unitaire_ht)}/bt</Text>
               </View>
 
-              {/* Barre progression */}
               <View style={bcd.ligneProgress}>
                 <View style={bcd.progressBar}>
                   <View style={[bcd.progressFill, { width: `${Math.round(progress * 100)}%` as any }]} />
@@ -456,7 +465,6 @@ export default function BonCommandeDetailScreen() {
                 </Text>
               </View>
 
-              {/* Champ quantité reçue */}
               {canReception && restant > 0 && (
                 <View style={bcd.recepRow}>
                   <Text style={bcd.recepLabel}>{`Reçu maintenant (max ${restant}) :`}</Text>
@@ -471,7 +479,6 @@ export default function BonCommandeDetailScreen() {
                 </View>
               )}
 
-              {/* Total ligne */}
               <Text style={bcd.ligneTotal}>
                 {format(ligne.quantite_commandee * Number(ligne.prix_unitaire_ht))}
               </Text>
@@ -479,7 +486,6 @@ export default function BonCommandeDetailScreen() {
           );
         })}
 
-        {/* ── Actions ── */}
         <View style={bcd.actionsCol}>
           {canEditer && (
             <TouchableOpacity style={[bcd.actionBtn, { backgroundColor: COLORS.primary }]} onPress={handleOpenEdit}>
@@ -508,7 +514,6 @@ export default function BonCommandeDetailScreen() {
               }
             </TouchableOpacity>
           )}
-          {/* AJOUT #4 : sync prix post-réception */}
           {canSyncPrix && (
             <TouchableOpacity
               style={[bcd.actionBtn, { backgroundColor: '#7c3aed' }]}
@@ -539,13 +544,10 @@ export default function BonCommandeDetailScreen() {
         </View>
       </ScrollView>
 
-      {/* ══════════════════════════════════════════════════════
-          MODAL D'ÉDITION
-      ══════════════════════════════════════════════════════ */}
+      {/* MODAL D'ÉDITION */}
       <Modal visible={editing} animationType="slide">
         <View style={{ flex: 1, backgroundColor: COLORS.background }}>
 
-          {/* Header modal */}
           <View style={bcd.modalHeader}>
             <TouchableOpacity onPress={() => setEditing(false)}>
               <Ionicons name="close" size={24} color={COLORS.secondary} />
@@ -561,7 +563,6 @@ export default function BonCommandeDetailScreen() {
 
           <ScrollView contentContainerStyle={bcd.modalBody} keyboardShouldPersistTaps="handled">
 
-            {/* ── Fournisseur ── */}
             <Text style={bcd.editSection}>Fournisseur</Text>
             {editFournisseur ? (
               <View style={bcd.selectedBox}>
@@ -607,7 +608,6 @@ export default function BonCommandeDetailScreen() {
               </>
             )}
 
-            {/* Indicateur chargement prix */}
             {loadingPrix && (
               <View style={bcd.prixLoadingRow}>
                 <ActivityIndicator size="small" color={COLORS.primary} />
@@ -615,7 +615,6 @@ export default function BonCommandeDetailScreen() {
               </View>
             )}
 
-            {/* ── Date livraison — FIX #1 DateTimePicker ── */}
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, alignItems: 'flex-end' }}>
               <View style={{ flex: 1 }}>
                 <Text style={bcd.editLabel}>Date de livraison prévue</Text>
@@ -646,7 +645,6 @@ export default function BonCommandeDetailScreen() {
               </View>
             </View>
 
-            {/* DateTimePicker Android */}
             {showDatePicker && Platform.OS === 'android' && (
               <DateTimePicker
                 value={editDateLivraison ?? new Date()}
@@ -660,7 +658,6 @@ export default function BonCommandeDetailScreen() {
               />
             )}
 
-            {/* DateTimePicker iOS modal */}
             {showDatePicker && Platform.OS === 'ios' && (
               <Modal transparent animationType="slide">
                 <View style={bcd.iosPickerOverlay}>
@@ -686,7 +683,6 @@ export default function BonCommandeDetailScreen() {
               </Modal>
             )}
 
-            {/* ── Articles ── */}
             <Text style={[bcd.editSection, { marginTop: 16 }]}>Articles</Text>
             <TextInput
               style={bcd.editInput}
@@ -714,7 +710,6 @@ export default function BonCommandeDetailScreen() {
               </View>
             )}
 
-            {/* Lignes éditables */}
             {editLignes.map(l => {
               const prixHT = parseFloat(l.prix_ht) || 0;
               const marge  = l.prix_vente ? calculerMarge(prixHT, l.prix_vente) : null;
@@ -737,7 +732,6 @@ export default function BonCommandeDetailScreen() {
                       />
                     </View>
                     <View style={{ flex: 2 }}>
-                      {/* AJOUT #3 : label PA */}
                       <Text style={bcd.editLabel}>Prix achat HT</Text>
                       <TextInput
                         style={[bcd.editSmallInput, !l.prix_ht && { borderColor: COLORS.warning }]}
@@ -754,7 +748,6 @@ export default function BonCommandeDetailScreen() {
                     </View>
                   </View>
 
-                  {/* AJOUT #3 : marge par ligne */}
                   {marge !== null && prixHT > 0 && (
                     <View style={[bcd.margeLigneRow, { borderColor: couleurMarge(marge) + '40' }]}>
                       <Ionicons name="trending-up" size={11} color={couleurMarge(marge)} />
@@ -770,7 +763,6 @@ export default function BonCommandeDetailScreen() {
               );
             })}
 
-            {/* Totaux modal */}
             {editLignes.length > 0 && (
               <View style={bcd.editTotauxCard}>
                 <View style={bcd.editTotauxRow}>
@@ -790,7 +782,6 @@ export default function BonCommandeDetailScreen() {
               </View>
             )}
 
-            {/* Notes */}
             <Text style={bcd.editLabel}>Notes</Text>
             <TextInput
               style={[bcd.editInput, { height: 70, textAlignVertical: 'top' }]}
@@ -829,8 +820,6 @@ const bcd = StyleSheet.create({
   code:              { fontSize: 15, fontWeight: '700', color: COLORS.secondary },
   editHeaderBtn:     { padding: 4 },
   body:              { padding: 16, paddingBottom: 30 },
-
-  // Résumé
   summaryCard:       { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 12, elevation: 2 },
   fournisseur:       { fontSize: 18, fontWeight: '700', color: COLORS.secondary, marginBottom: 12 },
   datesRow:          { flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginBottom: 12 },
@@ -842,8 +831,6 @@ const bcd = StyleSheet.create({
   montantLabel:      { fontSize: 11, color: COLORS.gray, marginBottom: 3 },
   montantVal:        { fontSize: 15, color: COLORS.secondary },
   notes:             { fontSize: 13, color: COLORS.gray, marginTop: 10, fontStyle: 'italic' },
-
-  // Lignes
   sectionTitle:      { fontSize: 12, fontWeight: '700', color: COLORS.gray, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 8 },
   ligneCard:         { backgroundColor: '#fff', borderRadius: 10, padding: 12, marginBottom: 8, elevation: 1 },
   ligneTop:          { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
@@ -857,13 +844,9 @@ const bcd = StyleSheet.create({
   recepRow:          { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
   recepLabel:        { fontSize: 12, color: COLORS.secondary, flex: 1 },
   recepInput:        { width: 60, borderWidth: 1.5, borderColor: COLORS.primary, borderRadius: 8, padding: 6, fontSize: 16, fontWeight: '600', textAlign: 'center', color: COLORS.secondary },
-
-  // Actions
   actionsCol:        { gap: 10, marginTop: 8, marginBottom: 30 },
   actionBtn:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 14, borderRadius: 12, backgroundColor: '#fff' },
   actionBtnText:     { color: '#fff', fontSize: 15, fontWeight: '600' },
-
-  // Modal
   modalHeader:       { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 55, paddingBottom: 14, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.border },
   modalTitle:        { fontSize: 16, fontWeight: '700', color: COLORS.secondary, flex: 1, textAlign: 'center' },
   modalSave:         { fontSize: 15, color: COLORS.primary, fontWeight: '600' },
@@ -878,27 +861,18 @@ const bcd = StyleSheet.create({
   editDropList:      { borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, maxHeight: 160, overflow: 'hidden', marginBottom: 8, backgroundColor: '#fff' },
   editDropItem:      { flexDirection: 'row', alignItems: 'center', padding: 10, borderBottomWidth: 1, borderBottomColor: COLORS.grayLight },
   editDropText:      { fontSize: 14, color: COLORS.secondary, flex: 1 },
-
-  // FIX #1 : date button
   dateBtn:           { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 11, backgroundColor: '#fff', marginBottom: 8 },
   dateBtnText:       { flex: 1, fontSize: 14, color: COLORS.secondary, fontWeight: '500' },
-
-  // iOS picker
   iosPickerOverlay:  { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
   iosPickerBox:      { backgroundColor: '#fff', borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingBottom: 20 },
   iosPickerHeader:   { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: COLORS.grayLight },
   iosPickerTitle:    { fontSize: 16, fontWeight: '700', color: COLORS.secondary },
   iosPickerDone:     { fontSize: 15, color: COLORS.primary, fontWeight: '700' },
-
-  // Chargement prix
   prixLoadingRow:    { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8, marginBottom: 8 },
   prixLoadingText:   { fontSize: 12, color: COLORS.primary, fontStyle: 'italic' },
-
-  // AJOUT #3 : marge ligne
   margeLigneRow:     { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6, paddingTop: 6, borderTopWidth: 1, flexWrap: 'wrap' },
   margeLigneText:    { fontSize: 11, fontWeight: '700' },
   margeLigneSub:     { fontSize: 10, color: COLORS.gray },
-
   editLigneCard:     { backgroundColor: '#fff', borderRadius: 10, padding: 12, marginBottom: 8, elevation: 1, borderLeftWidth: 3, borderLeftColor: COLORS.info },
   editLigneNom:      { fontSize: 14, fontWeight: '600', color: COLORS.secondary, flex: 1 },
   editSmallInput:    { borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 6, padding: 8, fontSize: 14, color: COLORS.secondary },

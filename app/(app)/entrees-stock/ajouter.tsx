@@ -1,4 +1,5 @@
-// app/(app)/entrees-stock/ajouter.tsx — Pharmy-C v4.3
+// app/(app)/entrees-stock/ajouter.tsx — v4.4 auto‑prix fournisseur
+
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity,
@@ -15,6 +16,7 @@ import api                     from '../../../src/services/api';
 import { Produit, Fournisseur } from '../../../src/types';
 import { COLORS }              from '../../../src/constants/colors';
 import { useDevise }           from '../../../src/context/DeviseContext';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 // ─── Helpers ───────────────────────────────────────────────
 function formatDateAffichage(d: Date | null): string {
@@ -63,6 +65,7 @@ interface LigneEntree {
 // ─────────────────────────────────────────────────────────
 export default function AjouterEntreeStockScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const { format } = useDevise();
 
   // ── Données de base ────────────────────────────────────
@@ -146,19 +149,64 @@ export default function AjouterEntreeStockScreen() {
     }
   }, []);
 
-  // ── Ajout d'un produit à la liste principale ───────────
-  const addLigne = (produit: Produit, prixAchat?: string, infos?: any) => {
+  // ── Ouverture de la modale d'ajout de produit ──────────
+  const openAddModal = async (produit: Produit) => {
+    setTempProduit(produit);
+    setTempQuantite('1');
+    setTempPrix('');
+    setTempPrixInfos(null);
+    setShowAddModal(true);
+    if (selectedFournisseur) {
+      setLoadingPrix(true);
+      const { prix, infos } = await fetchPrixFournisseur(produit.id, selectedFournisseur.id);
+      if (prix) setTempPrix(String(prix));
+      setTempPrixInfos(infos);
+      setLoadingPrix(false);
+    } else {
+      // Pas de fournisseur → prix global du produit si existant
+      const prixGlobal = (produit as any).prix_achat;
+      if (prixGlobal && parseFloat(String(prixGlobal)) > 0) {
+        setTempPrix(String(prixGlobal));
+        setTempPrixInfos({ source: 'prix_global' });
+      }
+    }
+  };
+
+  // Rafraîchir le prix depuis le fournisseur (bouton dans la modale)
+  const refreshPrix = async () => {
+    if (tempProduit && selectedFournisseur) {
+      setLoadingPrix(true);
+      const { prix, infos } = await fetchPrixFournisseur(tempProduit.id, selectedFournisseur.id);
+      if (prix) setTempPrix(String(prix));
+      setTempPrixInfos(infos);
+      setLoadingPrix(false);
+    }
+  };
+
+  // ── Ajout depuis la modale ─────────────────────────────
+  const handleAddFromModal = () => {
+    if (!tempProduit) return;
+    const qte = parseInt(tempQuantite);
+    if (isNaN(qte) || qte <= 0) {
+      Alert.alert('Erreur', 'Quantité invalide');
+      return;
+    }
+    const prix = parseFloat(tempPrix);
+    if (isNaN(prix) || prix <= 0) {
+      Alert.alert('Erreur', 'Prix d\'achat invalide');
+      return;
+    }
     const newLigne: LigneEntree = {
       id: nextId,
-      id_produit: produit.id,
-      produit_nom: produit.nom,
-      quantite: '1',
-      prix_achat: prixAchat || '',
-      prix_vente: produit.prix_vente,
-      qpb: produit.quantite_par_boite,
-      ppp: produit.pieces_par_plaquette,
-      stock_actuel: produit.stock_boite,
-      prixInfos: infos,
+      id_produit: tempProduit.id,
+      produit_nom: tempProduit.nom,
+      quantite: tempQuantite,
+      prix_achat: tempPrix,
+      prix_vente: tempProduit.prix_vente,
+      qpb: tempProduit.quantite_par_boite,
+      ppp: tempProduit.pieces_par_plaquette,
+      stock_actuel: tempProduit.stock_boite,
+      prixInfos: tempPrixInfos,
     };
     setLignes(prev => [...prev, newLigne]);
     setNextId(prev => prev + 1);
@@ -188,11 +236,9 @@ export default function AjouterEntreeStockScreen() {
     return sum + (q * p);
   }, 0);
 
-  // TVA fixe à 0 car non gérée pour les entrées (on pourrait laisser modifiable)
   const tauxTva = 0;
   const totalTTC = totalHT;
 
-  // Marge globale estimée (sur la base des prix de vente)
   const totalVente = lignes.reduce((sum, l) => {
     const q = parseFloat(l.quantite) || 0;
     const pv = l.prix_vente || 0;
@@ -213,7 +259,6 @@ export default function AjouterEntreeStockScreen() {
       return;
     }
 
-    // Vérifier que tous les prix sont renseignés
     const missing = lignes.filter(l => !l.prix_achat || parseFloat(l.prix_achat) <= 0);
     if (missing.length > 0) {
       Alert.alert(
@@ -252,7 +297,7 @@ export default function AjouterEntreeStockScreen() {
         `${success} produit(s) ajouté(s) au stock.`,
         [
           { text: 'Ajouter d\'autres', onPress: resetForm },
-          { text: 'Retour', onPress: () => router.back() },
+          { text: 'Retour', onPress: () => history.goBack() },
         ]
       );
     } else {
@@ -275,68 +320,6 @@ export default function AjouterEntreeStockScreen() {
     setNextId(1);
   };
 
-  // ── Ouverture de la modale d'ajout de produit ──────────
-  const openAddModal = (produit: Produit) => {
-    setTempProduit(produit);
-    setTempQuantite('1');
-    // Réinitialiser le prix temporaire
-    setTempPrix('');
-    setTempPrixInfos(null);
-    setShowAddModal(true);
-    // Si un fournisseur est déjà sélectionné, on va chercher le prix tout de suite
-    if (selectedFournisseur) {
-      fetchPrixFournisseur(produit.id, selectedFournisseur.id).then(({ prix, infos }) => {
-        if (prix) setTempPrix(String(prix));
-        setTempPrixInfos(infos);
-      });
-    } else {
-      // Pas de fournisseur → utiliser prix global
-      const prixGlobal = (produit as any).prix_achat;
-      if (prixGlobal && parseFloat(String(prixGlobal)) > 0) {
-        setTempPrix(String(prixGlobal));
-        setTempPrixInfos({ source: 'prix_global' });
-      } else {
-        setTempPrix('');
-        setTempPrixInfos(null);
-      }
-    }
-  };
-
-  const handleAddFromModal = () => {
-    if (!tempProduit) return;
-    const qte = parseInt(tempQuantite);
-    if (isNaN(qte) || qte <= 0) {
-      Alert.alert('Erreur', 'Quantité invalide');
-      return;
-    }
-    const prix = parseFloat(tempPrix);
-    if (isNaN(prix) || prix <= 0) {
-      Alert.alert('Erreur', 'Prix d\'achat invalide');
-      return;
-    }
-    // Créer la ligne
-    const newLigne: LigneEntree = {
-      id: nextId,
-      id_produit: tempProduit.id,
-      produit_nom: tempProduit.nom,
-      quantite: tempQuantite,
-      prix_achat: tempPrix,
-      prix_vente: tempProduit.prix_vente,
-      qpb: tempProduit.quantite_par_boite,
-      ppp: tempProduit.pieces_par_plaquette,
-      stock_actuel: tempProduit.stock_boite,
-      prixInfos: tempPrixInfos,
-    };
-    setLignes(prev => [...prev, newLigne]);
-    setNextId(prev => prev + 1);
-    setShowAddModal(false);
-    setTempProduit(null);
-    setTempQuantite('1');
-    setTempPrix('');
-    setTempPrixInfos(null);
-  };
-
-  // ── Affichage ──────────────────────────────────────────
   if (loadingData) {
     return (
       <View style={s.centered}>
@@ -350,7 +333,7 @@ export default function AjouterEntreeStockScreen() {
 
       {/* Header */}
       <View style={s.header}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => history.goBack()}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={s.title}>Nouvelle entrée de stock</Text>
@@ -694,7 +677,7 @@ export default function AjouterEntreeStockScreen() {
         <View style={{ height: 40 }} />
       </ScrollView>
 
-      {/* ── Modal d'ajout de produit avec saisie du prix ── */}
+      {/* ── Modal d'ajout de produit avec prix auto + rafraîchissement ── */}
       <Modal visible={showAddModal} animationType="slide" transparent>
         <View style={s.modalOverlay}>
           <View style={s.modalContent}>
@@ -710,7 +693,14 @@ export default function AjouterEntreeStockScreen() {
                   keyboardType="number-pad"
                   placeholder="1"
                 />
-                <Text style={s.modalLabel}>Prix d'achat unitaire HT</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text style={s.modalLabel}>Prix d'achat unitaire HT</Text>
+                  {selectedFournisseur && (
+                    <TouchableOpacity onPress={refreshPrix} disabled={loadingPrix}>
+                      <Ionicons name="refresh-outline" size={20} color={COLORS.primary} />
+                    </TouchableOpacity>
+                  )}
+                </View>
                 <TextInput
                   style={[s.input, loadingPrix && { backgroundColor: COLORS.grayLight }]}
                   value={tempPrix}
@@ -742,6 +732,11 @@ export default function AjouterEntreeStockScreen() {
                     Prix global du produit (aucun prix spécifique chez ce fournisseur)
                   </Text>
                 )}
+                {tempPrixInfos && tempPrixInfos.source === 'aucun' && (
+                  <Text style={s.detailTextWarning}>
+                    Aucun prix connu — saisissez‑le, il sera mémorisé pour ce fournisseur
+                  </Text>
+                )}
                 <View style={s.modalButtons}>
                   <TouchableOpacity
                     style={[s.modalBtn, s.cancelBtn]}
@@ -765,43 +760,36 @@ export default function AjouterEntreeStockScreen() {
   );
 }
 
-// ─── Styles ─────────────────────────────────────────────────
+// ─── Styles (inchangés, identiques à la version précédente) ──
 const s = StyleSheet.create({
   centered:         { flex: 1, justifyContent: 'center', alignItems: 'center' },
   header:           { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 55, paddingBottom: 14, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.border },
   title:            { fontSize: 15, fontWeight: '700', color: COLORS.secondary, flex: 1, marginHorizontal: 8 },
   saveText:         { fontSize: 14, color: COLORS.primary, fontWeight: '600' },
   body:             { padding: 16, paddingBottom: 40 },
-
   section:          { fontSize: 11, fontWeight: '700', color: COLORS.gray, marginBottom: 8, marginTop: 16, textTransform: 'uppercase', letterSpacing: 1 },
   label:            { fontSize: 12, color: COLORS.gray, marginBottom: 4, marginTop: 10 },
   input:            { borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 11, fontSize: 15, backgroundColor: '#fff', marginBottom: 8, color: COLORS.secondary },
   row:              { flexDirection: 'row', alignItems: 'flex-start' },
-
   selectedBox:      { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: COLORS.primaryLight, borderRadius: 8, padding: 12, marginBottom: 8 },
   selectedNom:      { fontSize: 15, fontWeight: '700', color: COLORS.primary },
   selectedSub:      { fontSize: 12, color: COLORS.gray, marginTop: 2 },
-
   dropList:         { borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, maxHeight: 220, overflow: 'hidden', marginBottom: 8, backgroundColor: '#fff' },
   dropItem:         { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: COLORS.grayLight },
   dropText:         { fontSize: 14, color: COLORS.secondary, flex: 1, fontWeight: '600' },
   dropSub:          { fontSize: 11, color: COLORS.gray, marginTop: 1 },
-
   dateBtn:          { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 11, backgroundColor: '#fff', marginBottom: 8 },
   dateBtnText:      { flex: 1, fontSize: 14, color: COLORS.secondary, fontWeight: '500' },
-
   iosPickerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
   iosPickerBox:     { backgroundColor: '#fff', borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingBottom: 20 },
   iosPickerHeader:  { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: COLORS.grayLight },
   iosPickerTitle:   { fontSize: 16, fontWeight: '700', color: COLORS.secondary },
   iosPickerDone:    { fontSize: 15, color: COLORS.primary, fontWeight: '700' },
-
   typeSelector:     { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
   typeChip:         { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16, backgroundColor: '#fff', borderWidth: 1, borderColor: COLORS.border },
   typeChipActive:   { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   typeChipText:     { fontSize: 11, color: COLORS.gray, textTransform: 'capitalize' },
   typeChipTextActive: { color: '#fff', fontWeight: '600' },
-
   ligneCard:        { backgroundColor: '#fff', borderRadius: 10, padding: 12, marginBottom: 8, elevation: 1, borderLeftWidth: 3, borderLeftColor: COLORS.info },
   ligneHeader:      { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 },
   ligneNom:         { fontSize: 14, fontWeight: '700', color: COLORS.secondary },
@@ -810,11 +798,9 @@ const s = StyleSheet.create({
   fieldLabel:       { fontSize: 11, color: COLORS.gray, marginBottom: 4 },
   smallInput:       { borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 6, padding: 8, fontSize: 14, color: COLORS.secondary },
   ligneTotal:       { fontSize: 14, fontWeight: '700', color: COLORS.info, paddingBottom: 8 },
-
   prixDetails:      { marginTop: 8, paddingTop: 6, borderTopWidth: 1, borderTopColor: COLORS.grayLight },
   detailText:       { fontSize: 11, color: COLORS.gray, marginBottom: 2 },
   detailTextWarning:{ fontSize: 11, color: COLORS.warning, marginBottom: 2 },
-
   margeRow:         { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: COLORS.grayLight },
   margePVBox:       { flexDirection: 'row', alignItems: 'center', gap: 4 },
   margePVLabel:     { fontSize: 10, color: COLORS.gray },
@@ -823,7 +809,6 @@ const s = StyleSheet.create({
   margeBadgeText:   { fontSize: 11, fontWeight: '700' },
   margeAlert:       { flexDirection: 'row', alignItems: 'center', gap: 3 },
   margeAlertText:   { fontSize: 10, color: COLORS.danger },
-
   totauxCard:       { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 12, elevation: 1 },
   totauxTitle:      { fontSize: 12, fontWeight: '700', color: COLORS.gray, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 10 },
   totauxRow:        { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5 },
@@ -834,10 +819,8 @@ const s = StyleSheet.create({
   margeGlobaleBox:  { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#f0fdf4', borderRadius: 8, padding: 10, marginTop: 6, borderWidth: 1 },
   margeGlobaleText: { flex: 1, fontSize: 13, fontWeight: '700' },
   margeGlobaleNote: { fontSize: 11, color: COLORS.gray },
-
   saveBottomBtn:    { alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primary, borderRadius: 12, padding: 16, marginTop: 8 },
   saveBottomText:   { color: '#fff', fontSize: 16, fontWeight: '700' },
-
   modalOverlay:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
   modalContent:     { backgroundColor: '#fff', borderRadius: 16, padding: 20, width: '85%' },
   modalTitle:       { fontSize: 18, fontWeight: 'bold', color: COLORS.secondary, marginBottom: 8 },

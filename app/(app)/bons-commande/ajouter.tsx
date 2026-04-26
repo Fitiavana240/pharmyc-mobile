@@ -1,4 +1,5 @@
 // app/(app)/bons-commande/ajouter.tsx — Pharmy-C v4.3
+// MODIFICATION : synchronisation automatique des prix fournisseur à la création du brouillon
 
 import api from '../../../src/services/api';
 import React, { useState, useEffect } from 'react';
@@ -13,9 +14,11 @@ import DateTimePicker          from '@react-native-community/datetimepicker';
 import { bonCommandeService }  from '../../../src/services/bonCommandeService';
 import { fournisseurService }  from '../../../src/services/fournisseurService';
 import { produitService }      from '../../../src/services/produitService';
+import { prixFournisseurService } from '../../../src/services/prixFournisseurService';
 import { Fournisseur, Produit } from '../../../src/types';
 import { COLORS }              from '../../../src/constants/colors';
 import { useDevise }           from '../../../src/context/DeviseContext';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 // ─── Types ───────────────────────────────────────────────────
 interface LigneBC {
@@ -54,6 +57,7 @@ function couleurMarge(pct: number): string {
 // ═════════════════════════════════════════════════════════════
 export default function AjouterBonCommandeScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const { format }            = useDevise();
   const { preselectLowStock } = useLocalSearchParams<{ preselectLowStock?: string }>();
 
@@ -73,7 +77,6 @@ export default function AjouterBonCommandeScreen() {
   const [prixInfos, setPrixInfos] = useState<Record<number, any>>({});
 
   // ── Date de livraison — DateTimePicker ───────────────────
-  // FIX #1
   const [dateLivraison,        setDateLivraison]        = useState<Date | null>(null);
   const [showDatePicker,       setShowDatePicker]       = useState(false);
 
@@ -100,7 +103,6 @@ export default function AjouterBonCommandeScreen() {
               id_produit:       p.id,
               produit_nom:      p.nom,
               quantite:         String(Math.max(1, (p.seuil_alerte || 10) - (p.stock_boite || 0))),
-              // AJOUT #5 : pré-remplissage prix_achat si disponible
               prix_ht:          (p as any).prix_achat ? String((p as any).prix_achat) : '',
               prix_vente:       Number(p.prix_vente),
               stock_actuel:     p.stock_boite,
@@ -123,12 +125,11 @@ export default function AjouterBonCommandeScreen() {
   }, [preselectLowStock]);
 
   useEffect(() => {
-  if (!selectedFournisseur) return;
-  // Pour chaque ligne existante, on va chercher le prix
-  lignes.forEach(ligne => {
-    fetchPrixFournisseur(ligne.id_produit, selectedFournisseur.id);
-  });
-}, [selectedFournisseur]);
+    if (!selectedFournisseur) return;
+    lignes.forEach(ligne => {
+      fetchPrixFournisseur(ligne.id_produit, selectedFournisseur.id);
+    });
+  }, [selectedFournisseur]);
 
   // ── Filtres ───────────────────────────────────────────────
   const filtF = fSearch
@@ -144,25 +145,25 @@ export default function AjouterBonCommandeScreen() {
 
   // ── Gestion lignes ────────────────────────────────────────
   const addLigne = (p: Produit) => {
-  if (lignes.find(l => l.id_produit === p.id)) return;
-  const newLigne: LigneBC = {
-    id: nextId,
-    id_produit: p.id,
-    produit_nom: p.nom,
-    quantite: '1',
-    prix_ht: '',  // sera rempli par fetch si fournisseur existe
-    prix_vente: Number(p.prix_vente),
-    stock_actuel: p.stock_boite,
-    est_stock_faible: (p.stock_total_piece || 0) <= (p.seuil_alerte || 0),
-  };
-  setLignes(prev => [...prev, newLigne]);
-  setNextId(prev => prev + 1);
-  setPSearch('');
+    if (lignes.find(l => l.id_produit === p.id)) return;
+    const newLigne: LigneBC = {
+      id: nextId,
+      id_produit: p.id,
+      produit_nom: p.nom,
+      quantite: '1',
+      prix_ht: '',
+      prix_vente: Number(p.prix_vente),
+      stock_actuel: p.stock_boite,
+      est_stock_faible: (p.stock_total_piece || 0) <= (p.seuil_alerte || 0),
+    };
+    setLignes(prev => [...prev, newLigne]);
+    setNextId(prev => prev + 1);
+    setPSearch('');
 
-  if (selectedFournisseur) {
-    fetchPrixFournisseur(p.id, selectedFournisseur.id);
-  }
-};
+    if (selectedFournisseur) {
+      fetchPrixFournisseur(p.id, selectedFournisseur.id);
+    }
+  };
 
   const updateLigne = (id: number, key: string, val: string) =>
     setLignes(ls => ls.map(l => l.id === id ? { ...l, [key]: val } : l));
@@ -177,7 +178,6 @@ export default function AjouterBonCommandeScreen() {
   const tauxTva  = parseFloat(tva) || 0;
   const totalTTC = totalHT * (1 + tauxTva / 100);
 
-  // AJOUT #4 : marge globale estimée
   const totalVente = lignes.reduce((s, l) => {
     const pv = l.prix_vente || 0;
     const qt = parseFloat(l.quantite) || 0;
@@ -187,7 +187,7 @@ export default function AjouterBonCommandeScreen() {
     ? Math.round(((totalVente - totalHT) / totalVente) * 100)
     : null;
 
-  // ── Sauvegarde ────────────────────────────────────────────
+  // ── Sauvegarde + synchronisation prix fournisseur ──────────
   const handleSave = async () => {
     if (!selectedFournisseur) {
       Alert.alert('Erreur', 'Sélectionnez un fournisseur');
@@ -217,12 +217,33 @@ export default function AjouterBonCommandeScreen() {
         })),
       });
       const bc = (res as any)?.data ?? res;
+
+      // ── SYNCHRONISATION PRIX FOURNISSEUR ──
+      // Pour chaque ligne dont le prix est valide, on enregistre/maj dans prix_fournisseur
+      const upsertPromises = lignes.map(async (ligne) => {
+        const prixHT = parseFloat(ligne.prix_ht);
+        if (prixHT > 0 && selectedFournisseur) {
+          try {
+            await prixFournisseurService.upsert({
+              id_produit: ligne.id_produit,
+              id_fournisseur: selectedFournisseur.id,
+              prix_ht: prixHT,
+            });
+          } catch (e) {
+            console.warn(`Échec upsert prix pour produit ${ligne.id_produit}`, e);
+            // On ne bloque pas la création du bon
+          }
+        }
+      });
+      await Promise.all(upsertPromises);
+      // ─────────────────────────────────────
+
       Alert.alert(
         '✅ Brouillon créé !',
-        `Bon ${bc?.code ?? ''} enregistré.\nVous pouvez le modifier avant de l'envoyer au fournisseur.`,
+        `Bon ${bc?.code ?? ''} enregistré.\nLes prix d'achat ont été mémorisés pour ce fournisseur.`,
         [
-          { text: 'Modifier', onPress: () => router.replace(`/(app)/bons-commande/${bc?.id}` as any) },
-          { text: 'Retour à la liste', onPress: () => router.back() },
+          { text: 'Modifier', onPress: () => history.replace(`/(app)/bons-commande/${bc?.id}` as any) },
+          { text: 'Retour à la liste', onPress: () => history.goBack() },
         ],
       );
     } catch (e: any) {
@@ -232,31 +253,27 @@ export default function AjouterBonCommandeScreen() {
     }
   };
 
-
   const fetchPrixFournisseur = async (produitId: number, fournisseurId: number) => {
-  setLoadingPrix(true);
-  try {
-    const res = await api.get(`/prix-fournisseur/lookup?id_produit=${produitId}&id_fournisseur=${fournisseurId}`);
-    const data = (res as any)?.data ?? res;
-    if (data.prix_ht && data.prix_ht > 0) {
-      // Mettre à jour la ligne correspondante (par id_produit)
-      setLignes(ls => ls.map(l =>
-        l.id_produit === produitId
-          ? { ...l, prix_ht: String(data.prix_ht) }
-          : l
-      ));
-      // Optionnel : stocker les infos supplémentaires pour l'affichage
-      setPrixInfos(prev => ({ ...prev, [produitId]: data }));
-    } else {
-      // Pas de prix connu
-      setPrixInfos(prev => ({ ...prev, [produitId]: { source: data.source, ...data } }));
+    setLoadingPrix(true);
+    try {
+      const res = await api.get(`/prix-fournisseur/lookup?id_produit=${produitId}&id_fournisseur=${fournisseurId}`);
+      const data = (res as any)?.data ?? res;
+      if (data.prix_ht && data.prix_ht > 0) {
+        setLignes(ls => ls.map(l =>
+          l.id_produit === produitId
+            ? { ...l, prix_ht: String(data.prix_ht) }
+            : l
+        ));
+        setPrixInfos(prev => ({ ...prev, [produitId]: data }));
+      } else {
+        setPrixInfos(prev => ({ ...prev, [produitId]: { source: data.source, ...data } }));
+      }
+    } catch {
+      // Pas de prix, rien à faire
+    } finally {
+      setLoadingPrix(false);
     }
-  } catch {
-    // Pas de prix, rien à faire
-  } finally {
-    setLoadingPrix(false);
-  }
-};
+  };
 
   if (loadingData) return (
     <View style={s.centered}>
@@ -270,7 +287,7 @@ export default function AjouterBonCommandeScreen() {
 
       {/* ── Header ── */}
       <View style={s.header}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => history.goBack()}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={s.title}>Nouveau bon de commande</Text>
@@ -345,7 +362,7 @@ export default function AjouterBonCommandeScreen() {
         )}
 
         {/* ════════════════════════════════════════════════
-            DATE DE LIVRAISON — DateTimePicker (FIX #1)
+            DATE DE LIVRAISON
         ════════════════════════════════════════════════ */}
         <View style={s.row}>
           <View style={{ flex: 1 }}>
@@ -380,7 +397,7 @@ export default function AjouterBonCommandeScreen() {
           </View>
         </View>
 
-        {/* DateTimePicker — iOS : modal, Android : natif inline */}
+        {/* DateTimePicker Android */}
         {showDatePicker && Platform.OS === 'android' && (
           <DateTimePicker
             value={dateLivraison ?? new Date()}
@@ -394,7 +411,7 @@ export default function AjouterBonCommandeScreen() {
           />
         )}
 
-        {/* iOS : modal avec bouton Fermer */}
+        {/* iOS modal */}
         {showDatePicker && Platform.OS === 'ios' && (
           <Modal transparent animationType="slide">
             <View style={s.iosPickerOverlay}>
@@ -464,8 +481,6 @@ export default function AjouterBonCommandeScreen() {
           const qte    = parseFloat(ligne.quantite) || 0;
           const prixHT = parseFloat(ligne.prix_ht)  || 0;
           const totalLigne = qte * prixHT;
-
-          // AJOUT #3 : marge estimée par ligne
           const marge = ligne.prix_vente
             ? calculerMarge(prixHT, ligne.prix_vente)
             : null;
@@ -475,7 +490,6 @@ export default function AjouterBonCommandeScreen() {
               s.ligneCard,
               ligne.est_stock_faible && s.ligneCardWarning,
             ]}>
-              {/* Nom produit + supprimer */}
               <View style={s.ligneHeader}>
                 <View style={{ flex: 1 }}>
                   <Text style={s.ligneNom} numberOfLines={1}>{ligne.produit_nom}</Text>
@@ -490,7 +504,6 @@ export default function AjouterBonCommandeScreen() {
                 </TouchableOpacity>
               </View>
 
-              {/* Champs quantité / prix HT / total */}
               <View style={s.ligneFields}>
                 <View style={{ flex: 1 }}>
                   <Text style={s.fieldLabel}>Quantité (boîtes)</Text>
@@ -525,26 +538,25 @@ export default function AjouterBonCommandeScreen() {
               </View>
 
               {prixInfos[ligne.id_produit] && (
-              <View style={s.prixDetails}>
-                {prixInfos[ligne.id_produit].source === 'fournisseur_exact' && (
-                  <>
-                    <Text style={s.detailText}>
-                      Dernier achat : {prixInfos[ligne.id_produit].derniere_commande} · {prixInfos[ligne.id_produit].nb_commandes} commande(s)
-                    </Text>
-                    {prixInfos[ligne.id_produit].prix_min_ht && (
+                <View style={s.prixDetails}>
+                  {prixInfos[ligne.id_produit].source === 'fournisseur_exact' && (
+                    <>
                       <Text style={s.detailText}>
-                        Fourchette : {format(prixInfos[ligne.id_produit].prix_min_ht)} – {format(prixInfos[ligne.id_produit].prix_max_ht)}
+                        Dernier achat : {prixInfos[ligne.id_produit].derniere_commande} · {prixInfos[ligne.id_produit].nb_commandes} commande(s)
                       </Text>
-                    )}
-                  </>
-                )}
-                {prixInfos[ligne.id_produit].source === 'aucun' && (
-                  <Text style={s.detailTextWarning}>Aucun prix connu chez ce fournisseur — premier achat</Text>
-                )}
-              </View>
-            )}
+                      {prixInfos[ligne.id_produit].prix_min_ht && (
+                        <Text style={s.detailText}>
+                          Fourchette : {format(prixInfos[ligne.id_produit].prix_min_ht)} – {format(prixInfos[ligne.id_produit].prix_max_ht)}
+                        </Text>
+                      )}
+                    </>
+                  )}
+                  {prixInfos[ligne.id_produit].source === 'aucun' && (
+                    <Text style={s.detailTextWarning}>Aucun prix connu chez ce fournisseur — premier achat</Text>
+                  )}
+                </View>
+              )}
 
-              {/* AJOUT #3 : badge marge + info prix vente */}
               {ligne.prix_vente && ligne.prix_vente > 0 && prixHT > 0 && (
                 <View style={s.margeRow}>
                   <View style={s.margePVBox}>
@@ -571,13 +583,10 @@ export default function AjouterBonCommandeScreen() {
           );
         })}
 
-        {/* ════════════════════════════════════════════════
-            TOTAUX + RÉSUMÉ FINANCIER (AJOUT #4)
-        ════════════════════════════════════════════════ */}
+        {/* Totaux */}
         {lignes.length > 0 && (
           <View style={s.totauxCard}>
             <Text style={s.totauxTitle}>Résumé de la commande</Text>
-
             <View style={s.totauxRow}>
               <Text style={s.totauxLabel}>Total achat HT</Text>
               <Text style={s.totauxVal}>{format(totalHT)}</Text>
@@ -594,8 +603,6 @@ export default function AjouterBonCommandeScreen() {
                 {format(totalTTC)}
               </Text>
             </View>
-
-            {/* Marge globale */}
             {margeGlobale !== null && totalHT > 0 && (
               <>
                 <View style={s.totauxSep} />
@@ -623,7 +630,7 @@ export default function AjouterBonCommandeScreen() {
           </View>
         )}
 
-        {/* ── Notes ── */}
+        {/* Notes */}
         <Text style={s.label}>Notes pour le fournisseur</Text>
         <TextInput
           style={[s.input, { height: 72, textAlignVertical: 'top' }]}
@@ -633,7 +640,6 @@ export default function AjouterBonCommandeScreen() {
           multiline
         />
 
-        {/* ── Bouton principal ── */}
         <TouchableOpacity
           style={[s.saveBottomBtn, saving && { opacity: 0.7 }]}
           onPress={handleSave}
@@ -649,7 +655,6 @@ export default function AjouterBonCommandeScreen() {
             )
           }
         </TouchableOpacity>
-
         <View style={{ height: 40 }} />
       </ScrollView>
     </View>
@@ -659,49 +664,30 @@ export default function AjouterBonCommandeScreen() {
 // ─── Styles ───────────────────────────────────────────────────
 const s = StyleSheet.create({
   centered:         { flex: 1, justifyContent: 'center', alignItems: 'center' },
-
-  // Header
   header:           { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 55, paddingBottom: 14, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.border },
   title:            { fontSize: 15, fontWeight: '700', color: COLORS.secondary, flex: 1, marginHorizontal: 8 },
   saveText:         { fontSize: 14, color: COLORS.primary, fontWeight: '600' },
-
   body:             { padding: 16, paddingBottom: 40 },
-
-  // Bannière info
   infoBanner:       { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: '#ebf5fb', borderRadius: 8, padding: 12, marginBottom: 12 },
   infoBannerText:   { flex: 1, fontSize: 13, color: COLORS.info, lineHeight: 18 },
-
-  // Titres sections
   section:          { fontSize: 11, fontWeight: '700', color: COLORS.gray, marginBottom: 8, marginTop: 16, textTransform: 'uppercase', letterSpacing: 1 },
   label:            { fontSize: 12, color: COLORS.gray, marginBottom: 4, marginTop: 10 },
-
-  // Champs texte
   input:            { borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 11, fontSize: 15, backgroundColor: '#fff', marginBottom: 8, color: COLORS.secondary },
   row:              { flexDirection: 'row', alignItems: 'flex-start' },
-
-  // Fournisseur sélectionné
   selectedBox:      { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: COLORS.primaryLight, borderRadius: 8, padding: 12, marginBottom: 8 },
   selectedNom:      { fontSize: 15, fontWeight: '700', color: COLORS.primary },
   selectedSub:      { fontSize: 12, color: COLORS.gray, marginTop: 2 },
-
-  // Dropdown
   dropList:         { borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, maxHeight: 220, overflow: 'hidden', marginBottom: 8, backgroundColor: '#fff' },
   dropItem:         { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: COLORS.grayLight },
   dropText:         { fontSize: 14, color: COLORS.secondary, flex: 1, fontWeight: '600' },
   dropSub:          { fontSize: 11, color: COLORS.gray, marginTop: 1 },
-
-  // ── FIX #1 : Bouton date ──
   dateBtn:          { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 11, backgroundColor: '#fff', marginBottom: 8 },
   dateBtnText:      { flex: 1, fontSize: 14, color: COLORS.secondary, fontWeight: '500' },
-
-  // iOS DateTimePicker modal
   iosPickerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
   iosPickerBox:     { backgroundColor: '#fff', borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingBottom: 20 },
   iosPickerHeader:  { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: COLORS.grayLight },
   iosPickerTitle:   { fontSize: 16, fontWeight: '700', color: COLORS.secondary },
   iosPickerDone:    { fontSize: 15, color: COLORS.primary, fontWeight: '700' },
-
-  // Lignes BC
   ligneCard:        { backgroundColor: '#fff', borderRadius: 10, padding: 12, marginBottom: 8, elevation: 1, borderLeftWidth: 3, borderLeftColor: COLORS.info },
   ligneCardWarning: { borderLeftColor: COLORS.warning },
   ligneHeader:      { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 },
@@ -711,12 +697,8 @@ const s = StyleSheet.create({
   fieldLabel:       { fontSize: 11, color: COLORS.gray, marginBottom: 4 },
   smallInput:       { borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 6, padding: 8, fontSize: 14, color: COLORS.secondary },
   ligneTotal:       { fontSize: 14, fontWeight: '700', color: COLORS.info, paddingBottom: 8 },
-
-  // Badge "PA"
   achatTag:         { backgroundColor: '#eff6ff', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 },
   achatTagText:     { fontSize: 9, fontWeight: '800', color: COLORS.info },
-
-  // AJOUT #3 : marge par ligne
   margeRow:         { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: COLORS.grayLight },
   margePVBox:       { flexDirection: 'row', alignItems: 'center', gap: 4 },
   margePVLabel:     { fontSize: 10, color: COLORS.gray },
@@ -725,8 +707,6 @@ const s = StyleSheet.create({
   margeBadgeText:   { fontSize: 11, fontWeight: '700' },
   margeAlert:       { flexDirection: 'row', alignItems: 'center', gap: 3 },
   margeAlertText:   { fontSize: 10, color: COLORS.danger },
-
-  // AJOUT #4 : totaux
   totauxCard:       { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 12, elevation: 1 },
   totauxTitle:      { fontSize: 12, fontWeight: '700', color: COLORS.gray, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 10 },
   totauxRow:        { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5 },
@@ -737,25 +717,9 @@ const s = StyleSheet.create({
   margeGlobaleBox:  { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#f0fdf4', borderRadius: 8, padding: 10, marginTop: 6, borderWidth: 1 },
   margeGlobaleText: { flex: 1, fontSize: 13, fontWeight: '700' },
   margeGlobaleNote: { fontSize: 11, color: COLORS.gray },
-
-  // Bouton bas
   saveBottomBtn:    { alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primary, borderRadius: 12, padding: 16, marginTop: 8 },
   saveBottomText:   { color: '#fff', fontSize: 16, fontWeight: '700' },
-
-  prixDetails: {
-  marginTop: 8,
-  paddingTop: 6,
-  borderTopWidth: 1,
-  borderTopColor: COLORS.grayLight,
-},
-detailText: {
-  fontSize: 11,
-  color: COLORS.gray,
-  marginBottom: 2,
-},
-detailTextWarning: {
-  fontSize: 11,
-  color: COLORS.warning,
-  marginBottom: 2,
-},
+  prixDetails:      { marginTop: 8, paddingTop: 6, borderTopWidth: 1, borderTopColor: COLORS.grayLight },
+  detailText:       { fontSize: 11, color: COLORS.gray, marginBottom: 2 },
+  detailTextWarning:{ fontSize: 11, color: COLORS.warning, marginBottom: 2 },
 });

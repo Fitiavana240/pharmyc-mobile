@@ -14,6 +14,7 @@ import { produitService } from '../../../src/services/produitService';
 import { Vente, Produit } from '../../../src/types';
 import { formatCurrency } from '../../../src/utils/formatters';
 import { COLORS } from '../../../src/constants/colors';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 //import { useBackNavigation } from '../../../src/hooks/useBackNavigation';
  
 interface LigneRetourForm {
@@ -27,7 +28,7 @@ interface LigneRetourForm {
  
 export default function AjouterRetourScreen() {
   const router = useRouter();
-  //const { goBack } = useBackNavigation('/(app)/retours');
+  const history = useNavigationHistory();
   const [produits, setProduits] = useState<Produit[]>([]);
   const [selectedVente, setSelectedVente] = useState<Vente | null>(null);
   const [venteSearch, setVenteSearch] = useState('');
@@ -102,7 +103,7 @@ export default function AjouterRetourScreen() {
         })),
       });
       Alert.alert('Succès', 'Retour enregistré !', [
-        { text: 'OK', onPress: () => router.back() },
+        { text: 'OK', onPress: () => history.goBack() },
       ]);
     } catch (e: any) {
       Alert.alert('Erreur', e.response?.data?.detail || 'Erreur création');
@@ -112,7 +113,7 @@ export default function AjouterRetourScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
       <View style={ar.header}>
-        <TouchableOpacity onPress={router.back}>
+        <TouchableOpacity onPress={history.goBack}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={ar.title}>Nouveau retour</Text>

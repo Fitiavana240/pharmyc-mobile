@@ -7,11 +7,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { rapportService } from '../../../src/services/rapportService';
 import { COLORS }          from '../../../src/constants/colors';
 import { useDevise }       from '../../../src/context/DeviseContext';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 //import { useBackNavigation } from '../../../src/hooks/useBackNavigation';
 
 export default function ClotureJournaliereScreen() {
   const router = useRouter();
-  //const { goBack } = useBackNavigation('/(app)/rapports');
+  const history = useNavigationHistory();
   const { format } = useDevise();
   const [data,    setData]    = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -43,7 +44,7 @@ export default function ClotureJournaliereScreen() {
   return (
     <ScrollView style={cl.container}>
       <View style={cl.header}>
-        <TouchableOpacity onPress={router.back}>
+        <TouchableOpacity onPress={history.goBack}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={cl.title}>Clôture journalière</Text>

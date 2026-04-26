@@ -18,7 +18,7 @@ import { MENU_ROUTE_MAP, getMenuIcon } from '../../../src/utils/menuPath';
 import { Menu }    from '../../../src/types';
 import { COLORS }  from '../../../src/constants/colors';
 import { useDevise } from '../../../src/context/DeviseContext';
-import { useBackNavigation } from '@/src/hooks/useBackNavigation';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 // ─── Son (optionnel) ─────────────────────────────────────────
 let Audio: any = null;
@@ -122,6 +122,7 @@ export default function DashboardScreen() {
   const { format } = useDevise();
   const { user }   = useAuth();
   const router     = useRouter();
+  const history    = useNavigationHistory();
 
   const [loading,    setLoading]    = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -245,7 +246,7 @@ export default function DashboardScreen() {
 
   const navigateTo = (path: string) => {
     const r = MENU_ROUTE_MAP[path];
-    if (r) router.push((r.startsWith('/') && !r.startsWith('/(') ? `/(app)${r}` : r) as any);
+    if (r) history.push((r.startsWith('/') && !r.startsWith('/(') ? `/(app)${r}` : r) as any);
   };
 
   // Accès rapides : menus backend prioritaires, sinon selon le rôle
@@ -295,7 +296,7 @@ export default function DashboardScreen() {
         </View>
         <View style={ds.topActions}>
           {/* Messages */}
-          <TouchableOpacity style={ds.iconBtn} onPress={() => router.push('/(app)/messages')}>
+          <TouchableOpacity style={ds.iconBtn} onPress={() => history.push('/(app)/messages')}>
             <Ionicons name="chatbubbles-outline" size={24} color={COLORS.secondary} />
             {stats.messagesNonLus > 0 && (
               <View style={[ds.badge, { backgroundColor: COLORS.primary }]}>
@@ -304,7 +305,7 @@ export default function DashboardScreen() {
             )}
           </TouchableOpacity>
           {/* Notifications */}
-          <TouchableOpacity style={ds.iconBtn} onPress={() => router.push('/(app)/notifications')}>
+          <TouchableOpacity style={ds.iconBtn} onPress={() => history.push('/(app)/notifications')}>
             <Ionicons
               name={stats.notificationsNonLues > 0 ? 'notifications' : 'notifications-outline'}
               size={24}
@@ -341,7 +342,7 @@ export default function DashboardScreen() {
 
       {/* ── Bannière urgente (rupture stock) ── */}
       {stats.hasUrgent && (
-        <TouchableOpacity style={ds.urgentBanner} onPress={() => router.push('/(app)/notifications' as any)}>
+        <TouchableOpacity style={ds.urgentBanner} onPress={() => history.push('/(app)/notifications' as any)}>
           <View style={ds.urgentIcon}><Ionicons name="alert-circle" size={22} color="#fff" /></View>
           <View style={{ flex: 1 }}>
             <Text style={ds.urgentTitle}>Alerte urgente</Text>
@@ -358,7 +359,7 @@ export default function DashboardScreen() {
       {/* ── KPIs ── */}
       <View style={ds.kpiGrid}>
         {kpis.map(k => (
-          <TouchableOpacity key={k.label} style={ds.kpiCard} onPress={() => router.push(k.nav as any)}>
+          <TouchableOpacity key={k.label} style={ds.kpiCard} onPress={() => history.push(k.nav as any)}>
             <View style={[ds.kpiIcon, { backgroundColor: k.bg }]}>
               <Ionicons name={k.icon as any} size={22} color={k.color} />
             </View>
@@ -371,7 +372,7 @@ export default function DashboardScreen() {
       {/* ── Alertes stock normales (propriétaire + gestionnaire) ── */}
       {hasStock && !stats.hasUrgent &&
         (stats.stock_faible > 0 || stats.produits_expiration_proche > 0) && (
-        <TouchableOpacity style={ds.alertBanner} onPress={() => router.push('/(app)/notifications' as any)}>
+        <TouchableOpacity style={ds.alertBanner} onPress={() => history.push('/(app)/notifications' as any)}>
           <Ionicons name="warning" size={20} color={COLORS.warning} />
           <View style={{ flex: 1 }}>
             <Text style={ds.alertTitle}>Alertes stock</Text>
@@ -392,7 +393,7 @@ export default function DashboardScreen() {
           {stats.notificationsNonLues > 0 && (
             <TouchableOpacity
               style={[ds.badgeCard, stats.hasUrgent && ds.badgeCardUrgent]}
-              onPress={() => router.push('/(app)/notifications')}
+              onPress={() => history.push('/(app)/notifications')}
             >
               <Ionicons name="notifications" size={16} color={stats.hasUrgent ? COLORS.danger : COLORS.primary} />
               <Text style={[ds.badgeCardText, stats.hasUrgent && { color: COLORS.danger }]}>
@@ -401,7 +402,7 @@ export default function DashboardScreen() {
             </TouchableOpacity>
           )}
           {stats.messagesNonLus > 0 && (
-            <TouchableOpacity style={ds.badgeCard} onPress={() => router.push('/(app)/messages')}>
+            <TouchableOpacity style={ds.badgeCard} onPress={() => history.push('/(app)/messages')}>
               <Ionicons name="chatbubbles" size={16} color={COLORS.primary} />
               <Text style={ds.badgeCardText}>
                 {stats.messagesNonLus} message{stats.messagesNonLus > 1 ? 's' : ''}
@@ -413,7 +414,7 @@ export default function DashboardScreen() {
 
       {/* ── Ventes confirmées à encaisser (caissier + propriétaire) ── */}
       {(isCaissier || isProprietaire) && stats.nb_ventes_confirmees > 0 && (
-        <TouchableOpacity style={ds.commandeCard} onPress={() => router.push('/(app)/ventes' as any)}>
+        <TouchableOpacity style={ds.commandeCard} onPress={() => history.push('/(app)/ventes' as any)}>
           <View style={[ds.kpiIcon, { backgroundColor: '#eff6ff' }]}>
             <Ionicons name="cash-outline" size={22} color={COLORS.info} />
           </View>
@@ -429,7 +430,7 @@ export default function DashboardScreen() {
 
       {/* ── Ventes à valider (vendeur + propriétaire) ── */}
       {(isVendeur || isProprietaire) && (
-        <TouchableOpacity style={ds.commandeCard} onPress={() => router.push('/(app)/ventes' as any)}>
+        <TouchableOpacity style={ds.commandeCard} onPress={() => history.push('/(app)/ventes' as any)}>
           <View style={[ds.kpiIcon, { backgroundColor: COLORS.primaryLight }]}>
             <Ionicons name="clipboard-outline" size={22} color={COLORS.primary} />
           </View>
@@ -456,7 +457,7 @@ export default function DashboardScreen() {
               icon: getMenuIcon(m.name), onPress: () => navigateTo(m.path),
             }))
           : shortcutsFallback.map(s => ({
-              ...s, onPress: () => router.push(s.path as any),
+              ...s, onPress: () => history.push(s.path as any),
             }))
         ).map(item => (
           <TouchableOpacity key={item.key} style={ds.shortcut} onPress={item.onPress} activeOpacity={0.7}>

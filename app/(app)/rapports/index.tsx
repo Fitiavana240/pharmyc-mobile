@@ -124,7 +124,7 @@ export default function RapportsScreen() {
 
           {/* CA aujourd'hui */}
           {(isProprietaire || isVendeur || isCaissier) && (
-            <TouchableOpacity style={rs.kpiCard} onPress={() => router.push('/(app)/ventes' as any)}>
+            <TouchableOpacity style={rs.kpiCard} onPress={() => history.push('/(app)/ventes' as any)}>
               <View style={[rs.kpiIcon, { backgroundColor: '#e8f8f5' }]}>
                 <Ionicons name="cash-outline" size={22} color={COLORS.primary} />
               </View>

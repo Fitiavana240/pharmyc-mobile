@@ -15,6 +15,7 @@ import { SearchBar } from "../../../src/components/shared/SearchBar";
 import { COLORS } from "../../../src/constants/colors";
 import { useAuth } from "../../../src/context/AuthContext";
 import { ROLES } from "../../../src/constants/roles";
+import { useNavigationHistory } from "@/src/context/NavigationHistoryContext";
 
 const ROLE_COLORS: Record<string, string> = {
   vendeur: "#3498db",
@@ -24,6 +25,7 @@ const ROLE_COLORS: Record<string, string> = {
 
 export default function EmployesScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const { user } = useAuth();
   const canManage = user?.role === ROLES.PROPRIETAIRE || user?.role === ROLES.ADMIN;
 
@@ -150,7 +152,7 @@ export default function EmployesScreen() {
           return (
             <TouchableOpacity
               style={[e.card, !item.est_actif && e.cardInactive]}
-              onPress={() => canManage ? router.push(("/(app)/employes/" + item.id) as any) : undefined}
+              onPress={() => canManage ? history.push(("/(app)/employes/" + item.id) as any) : undefined}
               activeOpacity={canManage ? 0.75 : 1}
             >
               <View style={[e.avatar, { backgroundColor: item.est_actif ? COLORS.primaryLight : COLORS.grayLight }]}>
@@ -173,7 +175,7 @@ export default function EmployesScreen() {
               </View>
               {canManage && (
                 <View style={e.actions}>
-                  <TouchableOpacity style={e.actionBtn} onPress={() => router.push(("/(app)/employes/" + item.id) as any)}>
+                  <TouchableOpacity style={e.actionBtn} onPress={() => history.push(("/(app)/employes/" + item.id) as any)}>
                     <Ionicons name="pencil" size={15} color={COLORS.primary} />
                   </TouchableOpacity>
                   <TouchableOpacity

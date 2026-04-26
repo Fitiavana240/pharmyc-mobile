@@ -15,15 +15,17 @@ import { useAuth }        from '../../../src/context/AuthContext';
 import { ROLES }          from '../../../src/constants/roles';
 import { parseId }        from '../../../src/utils/parseId';
 import { useDevise }      from '../../../src/context/DeviseContext';
-import { usePrintTicket } from '../../../src/hooks/usePrintTicket';   // ← NOUVEAU
+import { usePrintTicket } from '../../../src/hooks/usePrintTicket';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 export default function VenteDetailScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const { id } = useLocalSearchParams<{ id: string }>();
   const numericId  = parseId(id);
   const { user }   = useAuth();
   const { format } = useDevise();
-  const { printing, printFromVente } = usePrintTicket();   // ← NOUVEAU
+  const { printing, printFromVente } = usePrintTicket();
 
   const [vente,    setVente]    = useState<Vente | null>(null);
   const [details,  setDetails]  = useState<DetailVente[]>([]);
@@ -44,14 +46,14 @@ export default function VenteDetailScreen() {
       setPaiements(res.data.paiements || []);
     } catch {
       Alert.alert('Erreur', 'Vente introuvable');
-      router.back();
+      history.goBack();
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (!numericId) { router.back(); return; }
+    if (!numericId) { history.goBack(); return; }
     load();
   }, [numericId]);
 
@@ -117,25 +119,69 @@ export default function VenteDetailScreen() {
     );
   };
 
+  // ─────────────────────────────────────────────────────────────
+  // 1. GÉNÉRATION FACTURE AVEC VÉRIFICATION D'EXISTANCE + REDIRECTION
+  // ─────────────────────────────────────────────────────────────
   const handleGenererFacture = async () => {
     if (!vente) return;
     setGeneratingFacture(true);
     try {
-      await factureService.createFacture({
+      // Vérifier si une facture existe déjà pour cette vente
+      // (appel à un endpoint dédié ou filtrer la liste des factures)
+      // Ici on utilise factureService.getFactures avec filtre id_vente
+      const res = await factureService.getFactures({ id_vente: vente.id });
+      const factures = (res as any)?.data ?? res;
+      const existante = Array.isArray(factures) && factures.length > 0 ? factures[0] : null;
+
+      if (existante) {
+        // Facture déjà existante → rediriger vers sa page
+        Alert.alert(
+          'Facture déjà générée',
+          `Une facture (${existante.code}) existe déjà pour cette vente.`,
+          [
+            { text: 'Annuler', style: 'cancel' },
+            { text: 'Voir la facture', onPress: () => history.push(`/(app)/factures/${existante.id}`) },
+          ]
+        );
+        return;
+      }
+
+      // Aucune facture → création
+      // (on laisse le backend générer les montants auto)
+      const createRes = await factureService.createFacture({
         id_vente:       vente.id,
         id_client:      vente.id_client,
         type_facture:   'vente',
         taux_tva:       0,
         montant_remise: 0,
       });
-      Alert.alert('Facture générée !', 'Consultez le module Factures pour la télécharger.', [
-        { text: 'Voir les factures', onPress: () => router.push('/(app)/factures') },
-        { text: 'Fermer' },
-      ]);
+      const nouvelleFacture = (createRes as any)?.data ?? createRes;
+      Alert.alert(
+        'Facture générée !',
+        `Facture ${nouvelleFacture.code} créée avec succès.`,
+        [
+          { text: 'Voir la facture', onPress: () => history.push(`/(app)/factures/${nouvelleFacture.id}`) },
+          { text: 'Fermer' },
+        ]
+      );
     } catch (e: any) {
-      Alert.alert('Erreur', e.response?.data?.detail || 'Erreur génération facture');
+      // Gestion d'erreur 409 (conflit) déjà renvoyée par le backend
+      if (e.response?.status === 409) {
+        Alert.alert('Info', e.response?.data?.detail || 'Une facture existe déjà pour cette vente.');
+      } else {
+        Alert.alert('Erreur', e.response?.data?.detail || 'Erreur génération facture');
+      }
     } finally {
       setGeneratingFacture(false);
+    }
+  };
+
+  // ─────────────────────────────────────────────────────────────
+  // 2. BOUTON "PAYER LE TOTAL" DANS LE MODAL
+  // ─────────────────────────────────────────────────────────────
+  const setTotalAmount = () => {
+    if (vente) {
+      setMontant(vente.reste_a_payer.toString());
     }
   };
 
@@ -151,9 +197,9 @@ export default function VenteDetailScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
-      {/* Header */}
+      {/* Header identique */}
       <View style={vd.header}>
-        <TouchableOpacity onPress={router.back}>
+        <TouchableOpacity onPress={history.goBack}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <View style={vd.headerCenter}>
@@ -183,7 +229,7 @@ export default function VenteDetailScreen() {
           </View>
         </View>
 
-        {/* Alerte annulation stock */}
+        {/* Alerte annulation */}
         {vente.statut === 'annulee' && (
           <View style={vd.annuléeBanner}>
             <Ionicons name="checkmark-circle" size={18} color={COLORS.primary} />
@@ -274,7 +320,6 @@ export default function VenteDetailScreen() {
                     <Text style={[vd.actionBtnText, { color: COLORS.primary }]}>Générer facture</Text>
                   </TouchableOpacity>
 
-                  {/* NOUVEAU : Impression directe du ticket */}
                   <TouchableOpacity
                     style={[vd.actionBtn, { borderWidth: 1, borderColor: COLORS.primary }]}
                     onPress={() => printFromVente(vente.id)}
@@ -310,7 +355,7 @@ export default function VenteDetailScreen() {
         )}
       </ScrollView>
 
-      {/* Modal paiement */}
+      {/* Modal de paiement AVEC bouton "Payer le total" */}
       <Modal visible={showPaiModal} animationType="slide" transparent>
         <View style={vd.modalOverlay}>
           <View style={vd.modalContent}>
@@ -330,6 +375,14 @@ export default function VenteDetailScreen() {
               keyboardType="decimal-pad"
               autoFocus
             />
+
+            {/* ✅ BOUTON "PAYER LE TOTAL" */}
+            <TouchableOpacity
+              style={vd.totalButton}
+              onPress={setTotalAmount}
+            >
+              <Text style={vd.totalButtonText}>Payer le total</Text>
+            </TouchableOpacity>
 
             <Text style={vd.moyenLabel}>Moyen de paiement</Text>
             <View style={vd.moyensList}>
@@ -362,13 +415,14 @@ export default function VenteDetailScreen() {
   );
 }
 
+// ─────────── Styles ───────────
 const vd = StyleSheet.create({
   centered:     { flex: 1, justifyContent: 'center', alignItems: 'center' },
   header:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 55, paddingBottom: 14, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.border },
   headerCenter: { alignItems: 'center', gap: 4 },
   code:         { fontSize: 16, fontWeight: '700', color: COLORS.secondary },
   body:         { padding: 16 },
-  finCard:      { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 12, elevation: 2, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
+  finCard:      { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 12, elevation: 2 },
   finRow:       { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6 },
   finLabel:     { fontSize: 14, color: COLORS.gray },
   finTotal:     { fontSize: 24, fontWeight: 'bold', color: COLORS.secondary },
@@ -396,7 +450,9 @@ const vd = StyleSheet.create({
   modalContent: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 24, paddingBottom: 40 },
   modalTitle:   { fontSize: 18, fontWeight: 'bold', color: COLORS.secondary, marginBottom: 4 },
   modalSubtitle:{ fontSize: 14, color: COLORS.gray, marginBottom: 16 },
-  modalInput:   { borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, padding: 12, fontSize: 20, fontWeight: '600', color: COLORS.secondary, marginBottom: 16, textAlign: 'center' },
+  modalInput:   { borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, padding: 12, fontSize: 20, fontWeight: '600', color: COLORS.secondary, marginBottom: 12, textAlign: 'center' },
+  totalButton:  { backgroundColor: COLORS.primaryLight, paddingVertical: 10, borderRadius: 8, marginBottom: 16, alignItems: 'center' },
+  totalButtonText: { color: COLORS.primary, fontWeight: '600' },
   moyenLabel:   { fontSize: 13, color: COLORS.gray, marginBottom: 8 },
   moyensList:   { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 20 },
   moyenChip:    { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, borderWidth: 1, borderColor: COLORS.border },

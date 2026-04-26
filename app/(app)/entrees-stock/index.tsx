@@ -18,6 +18,7 @@ import { useDevise }         from '../../../src/context/DeviseContext';
 import { EmptyState }        from '../../../src/components/shared/EmptyState';
 import { SearchBar }         from '../../../src/components/shared/SearchBar';
 import { COLORS }            from '../../../src/constants/colors';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 const TYPE_ENTREES = [
   { value: 'achat',              label: 'Achat'         },
@@ -28,6 +29,7 @@ const TYPE_ENTREES = [
 
 export default function EntreesStockScreen() {
   const router     = useRouter();
+  const history    = useNavigationHistory();
   const { format } = useDevise();
 
   const [entrees,    setEntrees]    = useState<EntreeStock[]>([]);
@@ -70,11 +72,11 @@ export default function EntreesStockScreen() {
 
       {/* Header avec bouton + qui navigue vers ajouter.tsx */}
       <View style={s.header}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => history.goBack()}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={s.title}>Entrées de stock</Text>
-        <TouchableOpacity style={s.addBtn} onPress={() => router.push('/(app)/entrees-stock/ajouter')}>
+        <TouchableOpacity style={s.addBtn} onPress={() => history.push('/(app)/entrees-stock/ajouter')}>
           <Ionicons name="add" size={22} color="#fff" />
         </TouchableOpacity>
       </View>

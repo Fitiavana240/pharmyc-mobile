@@ -11,9 +11,11 @@ import { abonnementService } from '../../../../src/services/abonnementService';
 import { useDevise } from '../../../../src/context/DeviseContext';
 import { COLORS } from '../../../../src/constants/colors';
 import { formatDate } from '../../../../src/utils/formatters';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 export default function AdminPharmacieDetailScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const { id } = useLocalSearchParams<{ id: string }>();
   const pharmacieId = parseInt(id, 10);
   const { format } = useDevise();
@@ -31,7 +33,7 @@ export default function AdminPharmacieDetailScreen() {
       setNotes((res as any)?.data?.abonnement?.notes_admin ?? '');
     } catch (error) {
       Alert.alert('Erreur', 'Pharmacie introuvable');
-      router.back();
+      history.goBack();
     } finally {
       setLoading(false);
     }
@@ -84,7 +86,7 @@ export default function AdminPharmacieDetailScreen() {
   return (
     <ScrollView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => history.goBack()}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={styles.title} numberOfLines={1}>{pharmacie.nom}</Text>

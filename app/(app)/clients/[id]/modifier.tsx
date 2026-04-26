@@ -9,10 +9,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { clientService } from '../../../../src/services/clientService';
 import { parseId } from '../../../../src/utils/parseId';
 import { COLORS } from '../../../../src/constants/colors';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 //import { useBackNavigation } from '@/src/hooks/useBackNavigation';
  
 export default function ModifierClientScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const { id } = useLocalSearchParams<{ id: string }>();
   const clientId = parseId(id);
  
@@ -26,7 +28,7 @@ export default function ModifierClientScreen() {
   // const { goBack } = useBackNavigation('/(app)/clients');
  
   useEffect(() => {
-    if (!clientId) { Alert.alert('Erreur', 'ID invalide'); router.back(); return; }
+    if (!clientId) { Alert.alert('Erreur', 'ID invalide'); history.goBack(); return; }
     clientService.getClient(clientId)
       .then(res => {
         const c = res.data;
@@ -36,7 +38,7 @@ export default function ModifierClientScreen() {
         setAdresse(c.adresse || '');
         setNotes(c.notes || '');
       })
-      .catch(() => { Alert.alert('Erreur', 'Client introuvable'); router.back(); })
+      .catch(() => { Alert.alert('Erreur', 'Client introuvable'); history.goBack(); })
       .finally(() => setLoading(false));
   }, [clientId]);
  
@@ -52,7 +54,7 @@ export default function ModifierClientScreen() {
         notes: notes.trim() || undefined,
       });
       Alert.alert('✅', 'Client mis à jour', [
-        { text: 'OK', onPress: () => router.back() },
+        { text: 'OK', onPress: () => history.goBack() },
       ]);
     } catch (error: any) {
       Alert.alert('Erreur', error.response?.data?.detail || 'Erreur lors de la mise à jour');
@@ -66,7 +68,7 @@ export default function ModifierClientScreen() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={mc.header}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => history.goBack()}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={mc.title}>Modifier le client</Text>

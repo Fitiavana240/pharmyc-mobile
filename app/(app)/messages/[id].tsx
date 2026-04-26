@@ -21,6 +21,7 @@ import { useAuth }        from '../../../src/context/AuthContext';
 import { parseId }        from '../../../src/utils/parseId';
 import { API_BASE_URL }   from '../../../src/constants/config';
 import { useMessages, msgKey, choisirFichier } from '../../../src/hooks/useMessages';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 function normaliserDate(s: string | null | undefined): Date | null {
   if (!s) return null;
@@ -47,6 +48,7 @@ function formatHeure(dateStr?: string | null): string {
 }
 export default function ChatScreen() {
   const router   = useRouter();
+  const history  = useNavigationHistory();
   const { id }   = useLocalSearchParams<{ id: string }>();
   const convId   = parseId(id);
   const { user } = useAuth();
@@ -73,14 +75,14 @@ export default function ChatScreen() {
 
   // ── Chargement ───────────────────────────────────────────
   useEffect(() => {
-    if (!convId) { router.back(); return; }
+    if (!convId) { history.goBack(); return; }
     messageService.getConversation(convId, { limit: 100 })
       .then((res: any) => {
         const data = (res as any)?.data ?? res;
         setConversation(data);
         setMessages(data.messages ?? []);
       })
-      .catch(() => { Alert.alert('Erreur', 'Impossible de charger'); router.back(); })
+      .catch(() => { Alert.alert('Erreur', 'Impossible de charger'); history.goBack(); })
       .finally(() => setLoading(false));
   }, [convId]);
 
@@ -139,7 +141,7 @@ export default function ChatScreen() {
     try {
       const res  = await messageService.demarrerAppel(convId, type);
       const data = (res as any)?.data ?? res;
-      router.push({
+      history.push({
         pathname: '/(app)/messages/appel',
         params: {
           callId: data.call_id, channel: data.channel ?? data.call_id,
@@ -154,7 +156,7 @@ export default function ChatScreen() {
 
   const handleAccepterAppel = () => {
     const cs = accepterAppel();
-    router.push({
+    history.push({
       pathname: '/(app)/messages/appel',
       params: {
         callId: cs.callId!, channel: cs.channel ?? cs.callId!,
@@ -227,7 +229,7 @@ export default function ChatScreen() {
 
       {/* ── Header ── */}
       <View style={cs.header}>
-        <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <TouchableOpacity onPress={() => history.goBack()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <View style={cs.headerInfo}>

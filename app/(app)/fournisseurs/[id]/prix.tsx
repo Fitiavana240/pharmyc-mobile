@@ -19,7 +19,7 @@ import { ROLES } from '../../../../src/constants/roles';
 import { prixFournisseurService } from '@/src/services/prixFournisseurService';
 import { produitService } from '@/src/services/produitService';
 import { SearchBar } from '@/src/components/shared/SearchBar';
-//import { useBackNavigation } from '../../../../src/hooks/useBackNavigation';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 interface PrixItem {
   id: number;
@@ -34,7 +34,7 @@ interface PrixItem {
 
 export default function PrixFournisseurScreen() {
   const router = useRouter();
-  //const { goBack } = useBackNavigation('/(app)/fournisseurs');
+  const history = useNavigationHistory();
   const { id } = useLocalSearchParams<{ id: string }>();
   const fournisseurId = id ? parseInt(id, 10) : 0;
   const { user } = useAuth();
@@ -72,7 +72,7 @@ const load = useCallback(async () => {
 
     if (!fournisseurData) {
       Alert.alert('Erreur', 'Fournisseur introuvable');
-      router.back();
+      history.goBack();
       return;
     }
 
@@ -232,7 +232,7 @@ const load = useCallback(async () => {
   return (
     <View style={s.container}>
       <View style={s.header}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => history.goBack()}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <View style={s.headerTitleContainer}>

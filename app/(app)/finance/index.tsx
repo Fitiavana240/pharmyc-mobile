@@ -16,7 +16,7 @@ import { useDevise }  from '../../../src/context/DeviseContext';
 import { useAuth }    from '../../../src/context/AuthContext';
 import { COLORS }     from '../../../src/constants/colors';
 import api            from '../../../src/services/api';
-//import { useBackNavigation } from '../../../src/hooks/useBackNavigation';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 // ─── Service ─────────────────────────────────────────────
 const financeService = {
@@ -50,7 +50,8 @@ const bar = StyleSheet.create({
 // ─────────────────────────────────────────────────────────
 export default function FinanceScreen() {
   const router = useRouter();
-  //const { router.back } = useBackNavigation('/(app)/dashboard');
+  const history = useNavigationHistory();
+  //const { history.back } = useBackNavigation('/(app)/dashboard');
   const { format }  = useDevise();
   const { user }    = useAuth();
 
@@ -74,7 +75,7 @@ export default function FinanceScreen() {
     } catch (e: any) {
       if (e.response?.status === 403) {
         Alert.alert('Accès refusé', 'Ce module est réservé au propriétaire.');
-        router.back();
+        history.goBack();
       }
     } finally {
       setLoading(false);
@@ -95,16 +96,16 @@ export default function FinanceScreen() {
     <View style={fs.container}>
       {/* ── Header ── */}
       <View style={fs.header}>
-        <TouchableOpacity onPress={router.back}>
+        <TouchableOpacity onPress={history.goBack}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <View style={{ flex: 1, marginLeft: 12 }}>
           <Text style={fs.title}>Tableau financier</Text>
           <Text style={fs.subtitle}>{d?.mois ?? ''}</Text>
         </View>
-        <TouchableOpacity onPress={() => router.push('/(app)/finance/achats' as any)}>
+        {/* <TouchableOpacity onPress={() => history.push('/(app)/finance/achats' as any)}>
           <Ionicons name="list-outline" size={24} color={COLORS.primary} />
-        </TouchableOpacity>
+        </TouchableOpacity> */}
       </View>
 
       <ScrollView
@@ -277,7 +278,7 @@ export default function FinanceScreen() {
           <View style={fs.section}>
             <View style={fs.sectionHeader}>
               <Text style={fs.sectionTitle}>Top 10 produits</Text>
-              <TouchableOpacity onPress={() => router.push('/(app)/finance/produits' as any)}>
+              <TouchableOpacity onPress={() => history.push('/(app)/finance/produits' as any)}>
                 <Text style={fs.voirTout}>Voir tout →</Text>
               </TouchableOpacity>
             </View>
@@ -322,7 +323,7 @@ export default function FinanceScreen() {
           <View style={fs.section}>
             <View style={fs.sectionHeader}>
               <Text style={fs.sectionTitle}>Dernières entrées stock</Text>
-              <TouchableOpacity onPress={() => router.push('/(app)/finance/achats' as any)}>
+              <TouchableOpacity onPress={() => history.push('/(app)/finance/achats' as any)}>
                 <Text style={fs.voirTout}>Tout voir →</Text>
               </TouchableOpacity>
             </View>

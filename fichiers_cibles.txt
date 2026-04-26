@@ -1,0 +1,4416 @@
+
+========== app/(app)/clients/[id].tsx ==========
+
+
+//ap/(app)/clients/[id].tsx
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View, Text, StyleSheet, ScrollView, TouchableOpacity,
+  ActivityIndicator, Alert, Linking,
+} from 'react-native';
+import { useRouter, useLocalSearchParams, router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { clientService } from '../../../src/services/clientService';
+import { venteService } from '../../../src/services/venteService';
+import { Client, Vente } from '../../../src/types';
+import { formatCurrency, formatDate, formatDateTime } from '../../../src/utils/formatters';
+import { StatutBadge } from '../../../src/components/shared/StatutBadge';
+import { COLORS } from '../../../src/constants/colors';
+import { parseId } from '../../../src/utils/parseId';
+//import { useBackNavigation } from '@/src/hooks/useBackNavigation';
+ 
+export default function ClientDetailScreen() {
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const numericId = parseId(id);  // null si invalide
+  const [client, setClient] = useState<Client | null>(null);
+  const [ventes, setVentes] = useState<Vente[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingVentes, setLoadingVentes] = useState(true);
+  const load = useCallback(async () => {
+    try {
+      const res = await clientService.getClient(Number(id));
+      setClient(res.data);
+    } catch {
+      Alert.alert('Erreur', 'Client introuvable');
+      router.back();
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+ 
+  const loadVentes = useCallback(async () => {
+    try {
+      // On récupère toutes les ventes et on filtre par client
+      const res = await venteService.getVentes();
+      const clientVentes = res.data.filter((v: Vente) => v.id_client === Number(id));
+      setVentes(clientVentes);
+    } catch {
+      // silencieux
+    } finally {
+      setLoadingVentes(false);
+    }
+  }, [id]);
+ 
+  useEffect(() => {
+  if (!numericId) { router.back(); return; }
+  load();
+}, [numericId]);
+ 
+  const handleDelete = () => {
+    Alert.alert(
+      'Supprimer',
+      `Supprimer le client "${client?.nom}" ?`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Supprimer',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await clientService.deleteClient(Number(id));
+              router.back();
+            } catch (e: any) {
+              Alert.alert('Erreur', e.response?.data?.detail || 'Impossible de supprimer');
+            }
+          },
+        },
+      ]
+    );
+  };
+ 
+  const totalCA = ventes
+    .filter(v => ['confirmee', 'payee'].includes(v.statut))
+    .reduce((sum, v) => sum + (v.total || 0), 0);
+ 
+  const totalImpaye = ventes
+    .filter(v => ['confirmee', 'payee'].includes(v.statut))
+    .reduce((sum, v) => sum + (v.reste_a_payer || 0), 0);
+ 
+  if (loading || !client) {
+    return (
+      <View style={cd.centered}>
+        <ActivityIndicator size="large" color={COLORS.primary} />
+      </View>
+    );
+  }
+ 
+  return (
+    <View style={{ flex: 1, backgroundColor: COLORS.background }}>
+      {/* Header */}
+      <View style={cd.header}>
+        <TouchableOpacity onPress={() => router.back()}>
+          <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
+        </TouchableOpacity>
+        <Text style={cd.title} numberOfLines={1}>{client.nom}</Text>
+        <View style={cd.headerActions}>
+          <TouchableOpacity
+            style={cd.actionBtn}
+            onPress={() => router.push(`/(app)/clients/${id}/modifier` as any)}
+          >
+            <Ionicons name="pencil" size={18} color={COLORS.primary} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[cd.actionBtn, { marginLeft: 8 }]}
+            onPress={handleDelete}
+          >
+            <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
+          </TouchableOpacity>
+        </View>
+      </View>
+ 
+      <ScrollView contentContainerStyle={cd.body}>
+        {/* Profil */}
+        <View style={cd.profileCard}>
+          <View style={cd.profileAvatar}>
+            <Text style={cd.profileAvatarText}>
+              {client.nom.charAt(0).toUpperCase()}
+            </Text>
+          </View>
+          <Text style={cd.profileNom}>{client.nom}</Text>
+          <Text style={cd.profileCode}>{client.code}</Text>
+          {client.date_creation && (
+            <Text style={cd.profileDate}>Client depuis le {formatDate(client.date_creation)}</Text>
+          )}
+        </View>
+ 
+        {/* Stats rapides */}
+        <View style={cd.statsRow}>
+          <View style={cd.statCard}>
+            <Text style={cd.statVal}>{ventes.length}</Text>
+            <Text style={cd.statLabel}>Achats</Text>
+          </View>
+          <View style={cd.statCard}>
+            <Text style={[cd.statVal, { color: COLORS.primary }]}>
+              {formatCurrency(totalCA)}
+            </Text>
+            <Text style={cd.statLabel}>CA total</Text>
+          </View>
+          <View style={cd.statCard}>
+            <Text style={[cd.statVal, { color: totalImpaye > 0 ? COLORS.danger : COLORS.gray, fontSize: 14 }]}>
+              {formatCurrency(totalImpaye)}
+            </Text>
+            <Text style={cd.statLabel}>Impayé</Text>
+          </View>
+        </View>
+ 
+        {/* Coordonnées */}
+        <Text style={cd.sectionTitle}>Coordonnées</Text>
+        <View style={cd.coordCard}>
+          {client.telephone ? (
+            <TouchableOpacity
+              style={cd.coordRow}
+              onPress={() => Linking.openURL(`tel:${client.telephone}`)}
+            >
+              <View style={[cd.coordIcon, { backgroundColor: '#e8f8f5' }]}>
+                <Ionicons name="call" size={18} color={COLORS.primary} />
+              </View>
+              <View style={cd.coordContent}>
+                <Text style={cd.coordLabel}>Téléphone</Text>
+                <Text style={cd.coordValue}>{client.telephone}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={COLORS.grayLight} />
+            </TouchableOpacity>
+          ) : null}
+ 
+          {client.email ? (
+            <TouchableOpacity
+              style={[cd.coordRow, cd.coordBorder]}
+              onPress={() => Linking.openURL(`mailto:${client.email}`)}
+            >
+              <View style={[cd.coordIcon, { backgroundColor: '#ebf5fb' }]}>
+                <Ionicons name="mail" size={18} color={COLORS.info} />
+              </View>
+              <View style={cd.coordContent}>
+                <Text style={cd.coordLabel}>Email</Text>
+                <Text style={cd.coordValue}>{client.email}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={COLORS.grayLight} />
+            </TouchableOpacity>
+          ) : null}
+ 
+          {client.adresse ? (
+            <View style={[cd.coordRow, cd.coordBorder]}>
+              <View style={[cd.coordIcon, { backgroundColor: '#fef9e7' }]}>
+                <Ionicons name="location" size={18} color={COLORS.warning} />
+              </View>
+              <View style={cd.coordContent}>
+                <Text style={cd.coordLabel}>Adresse</Text>
+                <Text style={cd.coordValue}>{client.adresse}</Text>
+              </View>
+            </View>
+          ) : null}
+ 
+          {!client.telephone && !client.email && !client.adresse && (
+            <View style={cd.coordEmpty}>
+              <Text style={cd.coordEmptyText}>Aucune coordonnée renseignée</Text>
+            </View>
+          )}
+        </View>
+ 
+        {/* Bouton nouvelle vente */}
+        <TouchableOpacity
+          style={cd.newVenteBtn}
+          onPress={() => router.push('/(app)/ventes/ajouter')}
+        >
+          <Ionicons name="cart-outline" size={20} color="#fff" />
+          <Text style={cd.newVenteBtnText}>Nouvelle vente pour ce client</Text>
+        </TouchableOpacity>
+ 
+        {/* Historique achats */}
+        <Text style={cd.sectionTitle}>
+          Historique des achats ({ventes.length})
+        </Text>
+        {loadingVentes ? (
+          <ActivityIndicator color={COLORS.primary} style={{ padding: 20 }} />
+        ) : ventes.length === 0 ? (
+          <View style={cd.emptyVentes}>
+            <Ionicons name="receipt-outline" size={40} color={COLORS.grayLight} />
+            <Text style={cd.emptyVentesText}>Aucun achat enregistré</Text>
+          </View>
+        ) : (
+          ventes.slice(0, 10).map(v => (
+            <TouchableOpacity
+              key={v.id}
+              style={cd.venteRow}
+              onPress={() => router.push(`/(app)/ventes/${v.id}` as any)}
+            >
+              <View style={cd.venteLeft}>
+                <Text style={cd.venteCode}>{v.code}</Text>
+                <Text style={cd.venteDate}>{formatDateTime(v.date_vente)}</Text>
+              </View>
+              <View style={cd.venteRight}>
+                <Text style={cd.venteTotal}>{formatCurrency(v.total)}</Text>
+                <StatutBadge statut={v.statut} />
+              </View>
+            </TouchableOpacity>
+          ))
+        )}
+ 
+        {ventes.length > 10 && (
+          <Text style={cd.moreVentes}>
+            + {ventes.length - 10} autres achats
+          </Text>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+ 
+const cd = StyleSheet.create({
+  centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  header: {
+    flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: 16, paddingTop: 55, paddingBottom: 14,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1, borderBottomColor: COLORS.border,
+  },
+  title: {
+    flex: 1, fontSize: 18, fontWeight: '700',
+    color: COLORS.secondary, marginHorizontal: 12,
+  },
+  headerActions: { flexDirection: 'row' },
+  actionBtn: {
+    width: 36, height: 36, borderRadius: 8,
+    backgroundColor: COLORS.grayLight,
+    justifyContent: 'center', alignItems: 'center',
+  },
+  body: { padding: 16 },
+  profileCard: {
+    backgroundColor: '#fff', borderRadius: 14, padding: 24,
+    alignItems: 'center', marginBottom: 12,
+    elevation: 2, shadowColor: '#000',
+    shadowOpacity: 0.06, shadowRadius: 4, shadowOffset: { width: 0, height: 2 },
+  },
+  profileAvatar: {
+    width: 72, height: 72, borderRadius: 36,
+    backgroundColor: COLORS.primaryLight,
+    justifyContent: 'center', alignItems: 'center', marginBottom: 12,
+  },
+  profileAvatarText: { fontSize: 32, fontWeight: 'bold', color: COLORS.primary },
+  profileNom: { fontSize: 20, fontWeight: '700', color: COLORS.secondary },
+  profileCode: {
+    fontSize: 12, color: COLORS.gray, marginTop: 4,
+    backgroundColor: COLORS.grayLight, paddingHorizontal: 10,
+    paddingVertical: 2, borderRadius: 10, overflow: 'hidden',
+  },
+  profileDate: { fontSize: 12, color: COLORS.gray, marginTop: 6 },
+  statsRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  statCard: {
+    flex: 1, backgroundColor: '#fff', borderRadius: 10,
+    padding: 14, alignItems: 'center', elevation: 1,
+  },
+  statVal: { fontSize: 16, fontWeight: 'bold', color: COLORS.secondary },
+  statLabel: { fontSize: 11, color: COLORS.gray, marginTop: 3, textAlign: 'center' },
+  sectionTitle: {
+    fontSize: 12, fontWeight: '700', color: COLORS.gray,
+    textTransform: 'uppercase', letterSpacing: 0.8,
+    marginBottom: 8, marginTop: 4,
+  },
+  coordCard: {
+    backgroundColor: '#fff', borderRadius: 12,
+    overflow: 'hidden', marginBottom: 12, elevation: 1,
+  },
+  coordRow: {
+    flexDirection: 'row', alignItems: 'center',
+    padding: 14,
+  },
+  coordBorder: { borderTopWidth: 1, borderTopColor: COLORS.grayLight },
+  coordIcon: {
+    width: 38, height: 38, borderRadius: 10,
+    justifyContent: 'center', alignItems: 'center', marginRight: 12,
+  },
+  coordContent: { flex: 1 },
+  coordLabel: { fontSize: 11, color: COLORS.gray },
+  coordValue: { fontSize: 14, fontWeight: '500', color: COLORS.secondary, marginTop: 1 },
+  coordEmpty: { padding: 20, alignItems: 'center' },
+  coordEmptyText: { fontSize: 14, color: COLORS.gray },
+  newVenteBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 8, backgroundColor: COLORS.primary,
+    borderRadius: 12, padding: 14, marginBottom: 16,
+  },
+  newVenteBtnText: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  emptyVentes: { alignItems: 'center', padding: 30 },
+  emptyVentesText: { fontSize: 14, color: COLORS.gray, marginTop: 10 },
+  venteRow: {
+    flexDirection: 'row', justifyContent: 'space-between',
+    alignItems: 'center', backgroundColor: '#fff',
+    borderRadius: 10, padding: 12, marginBottom: 6, elevation: 1,
+  },
+  venteLeft: {},
+  venteCode: { fontSize: 13, fontWeight: '700', color: COLORS.secondary },
+  venteDate: { fontSize: 11, color: COLORS.gray, marginTop: 2 },
+  venteRight: { alignItems: 'flex-end', gap: 4 },
+  venteTotal: { fontSize: 15, fontWeight: 'bold', color: COLORS.primary },
+  moreVentes: {
+    textAlign: 'center', fontSize: 13, color: COLORS.gray,
+    padding: 12, marginBottom: 10,
+  },
+});
+
+
+========== app/(app)/clients/[id]/modifier.tsx ==========
+
+//app/(app)/clients/[id]/modifier.tsx
+import React, { useState, useEffect } from 'react';
+import {
+  View, Text, TextInput, StyleSheet, Alert, ScrollView,
+  TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform,
+} from 'react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { clientService } from '../../../../src/services/clientService';
+import { parseId } from '../../../../src/utils/parseId';
+import { COLORS } from '../../../../src/constants/colors';
+//import { useBackNavigation } from '@/src/hooks/useBackNavigation';
+ 
+export default function ModifierClientScreen() {
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const clientId = parseId(id);
+ 
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [nom, setNom] = useState('');
+  const [telephone, setTelephone] = useState('');
+  const [email, setEmail] = useState('');
+  const [adresse, setAdresse] = useState('');
+  const [notes, setNotes] = useState('');
+  // const { goBack } = useBackNavigation('/(app)/clients');
+ 
+  useEffect(() => {
+    if (!clientId) { Alert.alert('Erreur', 'ID invalide'); router.back(); return; }
+    clientService.getClient(clientId)
+      .then(res => {
+        const c = res.data;
+        setNom(c.nom || '');
+        setTelephone(c.telephone || '');
+        setEmail(c.email || '');
+        setAdresse(c.adresse || '');
+        setNotes(c.notes || '');
+      })
+      .catch(() => { Alert.alert('Erreur', 'Client introuvable'); router.back(); })
+      .finally(() => setLoading(false));
+  }, [clientId]);
+ 
+  const handleSave = async () => {
+    if (!nom.trim()) { Alert.alert('Erreur', 'Le nom est requis'); return; }
+    setSaving(true);
+    try {
+      await clientService.updateClient(clientId!, {
+        nom: nom.trim(),
+        telephone: telephone.trim() || undefined,
+        email: email.trim() || undefined,
+        adresse: adresse.trim() || undefined,
+        notes: notes.trim() || undefined,
+      });
+      Alert.alert('✅', 'Client mis à jour', [
+        { text: 'OK', onPress: () => router.back() },
+      ]);
+    } catch (error: any) {
+      Alert.alert('Erreur', error.response?.data?.detail || 'Erreur lors de la mise à jour');
+    } finally {
+      setSaving(false);
+    }
+  };
+ 
+  if (loading) return <View style={mc.centered}><ActivityIndicator color={COLORS.primary} size="large" /></View>;
+ 
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={mc.header}>
+        <TouchableOpacity onPress={() => router.back()}>
+          <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
+        </TouchableOpacity>
+        <Text style={mc.title}>Modifier le client</Text>
+        <TouchableOpacity style={mc.saveBtn} onPress={handleSave} disabled={saving}>
+          {saving ? <ActivityIndicator color="#fff" size="small" /> : <Text style={mc.saveBtnText}>Enregistrer</Text>}
+        </TouchableOpacity>
+      </View>
+      <ScrollView contentContainerStyle={mc.body} keyboardShouldPersistTaps="handled">
+        {[
+          { label: 'Nom *', value: nom, set: setNom, placeholder: 'Nom complet', autoCapitalize: 'words' as const },
+          { label: 'Téléphone', value: telephone, set: setTelephone, placeholder: '034 XX XXX XX', keyboardType: 'phone-pad' as const },
+          { label: 'Email', value: email, set: setEmail, placeholder: 'email@exemple.com', keyboardType: 'email-address' as const, autoCapitalize: 'none' as const },
+          { label: 'Adresse', value: adresse, set: setAdresse, placeholder: 'Adresse complète' },
+          { label: 'Notes', value: notes, set: setNotes, placeholder: 'Notes internes...', multiline: true },
+        ].map(field => (
+          <View key={field.label} style={mc.fieldGroup}>
+            <Text style={mc.fieldLabel}>{field.label}</Text>
+            <TextInput
+              style={[mc.input, field.multiline && { height: 80, textAlignVertical: 'top' }]}
+              value={field.value}
+              onChangeText={field.set}
+              placeholder={field.placeholder}
+              keyboardType={field.keyboardType}
+              autoCapitalize={field.autoCapitalize}
+              multiline={field.multiline}
+            />
+          </View>
+        ))}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+ 
+const mc = StyleSheet.create({
+  centered:     { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  header:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  title:        { fontSize: 17, fontWeight: '700', color: COLORS.secondary, flex: 1, textAlign: 'center' },
+  saveBtn:      { backgroundColor: COLORS.primary, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
+  saveBtnText:  { color: '#fff', fontWeight: '700', fontSize: 14 },
+  body:         { padding: 16 },
+  fieldGroup:   { marginBottom: 14 },
+  fieldLabel:   { fontSize: 13, fontWeight: '600', color: COLORS.secondary, marginBottom: 6 },
+  input:        { borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 13, paddingVertical: 12, fontSize: 15, color: COLORS.secondary, backgroundColor: '#fff' },
+});
+
+
+
+========== app/(app)/clients/ajouter.tsx ==========
+
+
+//ap/(app)/clients/ajouter.tsx
+import React, { useState } from 'react';
+import {
+  View, Text, TextInput, StyleSheet,
+  TouchableOpacity, ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { clientService } from '../../../src/services/clientService';
+import { showSuccess, showError } from '../../../src/utils/notification';
+import { COLORS } from '../../../src/constants/colors';
+//import { useBackNavigation } from '@/src/hooks/useBackNavigation';
+ 
+export default function AjouterClientScreen() {
+  const router = useRouter();
+  const [form, setForm] = useState({
+    nom: '',
+    telephone: '',
+    email: '',
+    adresse: '',
+  });
+  const [saving, setSaving] = useState(false);
+  //const { goBack } = useBackNavigation('/(app)/clients');
+  const update = (key: string, val: string) =>
+    setForm(f => ({ ...f, [key]: val }));
+ 
+  const handleSave = async () => {
+    if (!form.nom.trim()) {
+      showError('Le nom du client est requis');
+      return;
+    }
+    if (form.email && !/\S+@\S+\.\S+/.test(form.email)) {
+      showError('Adresse email invalide');
+      return;
+    }
+ 
+    setSaving(true);
+    try {
+      const res = await clientService.createClient({
+        nom: form.nom.trim(),
+        telephone: form.telephone.trim() || undefined,
+        email: form.email.trim() || undefined,
+        adresse: form.adresse.trim() || undefined,
+      });
+      showSuccess(`Client "${res.data.nom}" créé !`);
+      router.replace(`/(app)/clients/${res.data.id}`);
+    } catch (error: any) {
+      showError(error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+ 
+  return (
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <View style={{ flex: 1, backgroundColor: COLORS.background }}>
+        {/* Header */}
+        <View style={ac.header}>
+          <TouchableOpacity onPress={() => router.back()}>
+            <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
+          </TouchableOpacity>
+          <Text style={ac.title}>Nouveau client</Text>
+          <TouchableOpacity onPress={handleSave} disabled={saving}>
+            {saving
+              ? <ActivityIndicator color={COLORS.primary} size="small" />
+              : <Text style={ac.saveText}>Enregistrer</Text>
+            }
+          </TouchableOpacity>
+        </View>
+ 
+        <ScrollView contentContainerStyle={ac.body} keyboardShouldPersistTaps="handled">
+          {/* Avatar preview */}
+          <View style={ac.previewCard}>
+            <View style={ac.previewAvatar}>
+              <Text style={ac.previewAvatarText}>
+                {form.nom ? form.nom.charAt(0).toUpperCase() : '?'}
+              </Text>
+            </View>
+            <Text style={ac.previewNom}>{form.nom || 'Nom du client'}</Text>
+          </View>
+ 
+          {/* Champs */}
+          <Text style={ac.section}>Informations *</Text>
+ 
+          <View style={ac.inputGroup}>
+            <Ionicons name="person-outline" size={18} color={COLORS.gray} style={ac.inputIcon} />
+            <TextInput
+              style={ac.input}
+              placeholder="Nom complet *"
+              value={form.nom}
+              onChangeText={v => update('nom', v)}
+              autoCapitalize="words"
+              returnKeyType="next"
+            />
+          </View>
+ 
+          <Text style={ac.section}>Contact</Text>
+ 
+          <View style={ac.inputGroup}>
+            <Ionicons name="call-outline" size={18} color={COLORS.gray} style={ac.inputIcon} />
+            <TextInput
+              style={ac.input}
+              placeholder="Téléphone"
+              value={form.telephone}
+              onChangeText={v => update('telephone', v)}
+              keyboardType="phone-pad"
+              returnKeyType="next"
+            />
+          </View>
+ 
+          <View style={ac.inputGroup}>
+            <Ionicons name="mail-outline" size={18} color={COLORS.gray} style={ac.inputIcon} />
+            <TextInput
+              style={ac.input}
+              placeholder="Email"
+              value={form.email}
+              onChangeText={v => update('email', v)}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              returnKeyType="next"
+            />
+          </View>
+ 
+          <Text style={ac.section}>Adresse</Text>
+ 
+          <View style={[ac.inputGroup, { alignItems: 'flex-start' }]}>
+            <Ionicons name="location-outline" size={18} color={COLORS.gray} style={[ac.inputIcon, { marginTop: 13 }]} />
+            <TextInput
+              style={[ac.input, { height: 80, textAlignVertical: 'top', paddingTop: 12 }]}
+              placeholder="Adresse complète"
+              value={form.adresse}
+              onChangeText={v => update('adresse', v)}
+              multiline
+            />
+          </View>
+ 
+          {/* Bouton principal */}
+          <TouchableOpacity
+            style={[ac.saveBtn, saving && { opacity: 0.7 }]}
+            onPress={handleSave}
+            disabled={saving}
+          >
+            {saving ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <>
+                <Ionicons name="person-add-outline" size={20} color="#fff" />
+                <Text style={ac.saveBtnText}>Créer le client</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </ScrollView>
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+ 
+const ac = StyleSheet.create({
+  header: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    paddingHorizontal: 16, paddingTop: 55, paddingBottom: 14,
+    backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.border,
+  },
+  title: { fontSize: 18, fontWeight: '700', color: COLORS.secondary },
+  saveText: { fontSize: 15, color: COLORS.primary, fontWeight: '600' },
+  body: { padding: 16, paddingBottom: 40 },
+  previewCard: {
+    backgroundColor: '#fff', borderRadius: 14, padding: 24,
+    alignItems: 'center', marginBottom: 16,
+    elevation: 1,
+  },
+  previewAvatar: {
+    width: 64, height: 64, borderRadius: 32,
+    backgroundColor: COLORS.primaryLight,
+    justifyContent: 'center', alignItems: 'center', marginBottom: 10,
+  },
+  previewAvatarText: { fontSize: 28, fontWeight: 'bold', color: COLORS.primary },
+  previewNom: { fontSize: 16, color: COLORS.gray },
+  section: {
+    fontSize: 12, fontWeight: '700', color: COLORS.gray,
+    textTransform: 'uppercase', letterSpacing: 0.8,
+    marginBottom: 8, marginTop: 16,
+  },
+  inputGroup: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: '#fff', borderRadius: 10,
+    borderWidth: 1, borderColor: COLORS.border,
+    paddingHorizontal: 12, marginBottom: 10,
+  },
+  inputIcon: { marginRight: 10 },
+  input: {
+    flex: 1, fontSize: 15, color: COLORS.secondary,
+    paddingVertical: 12,
+  },
+  saveBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 8, backgroundColor: COLORS.primary,
+    borderRadius: 12, padding: 16, marginTop: 24,
+  },
+  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+});
+
+
+
+ 
+// ─────────────────────────────────────────────
+========== app/(app)/clients/index.tsx ==========
+
+ 
+// ─────────────────────────────────────────────
+// app/(app)/clients/index.tsx
+// ─────────────────────────────────────────────
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View, Text, StyleSheet, FlatList, TouchableOpacity,
+  ActivityIndicator, RefreshControl, Alert,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { clientService } from '../../../src/services/clientService';
+import { Client } from '../../../src/types';
+import { SearchBar } from '../../../src/components/shared/SearchBar';
+import { EmptyState } from '../../../src/components/shared/EmptyState';
+import { COLORS } from '../../../src/constants/colors';
+import { showError } from '@/src/utils/notification';
+ 
+export default function ClientsIndexScreen() {
+  const router = useRouter();
+  const [clients, setClients] = useState<Client[]>([]);
+  const [filtered, setFiltered] = useState<Client[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [search, setSearch] = useState('');
+ 
+  const load = useCallback(async () => {
+    try {
+      const res = await clientService.getClients();
+      setClients(res.data);
+      setFiltered(res.data);
+    } catch (error: any) {
+-     Alert.alert('Erreur', 'Impossible de charger les clients');
++     showError(error.message);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+ 
+  useEffect(() => { load(); }, []);
+ 
+  useEffect(() => {
+    const q = search.toLowerCase();
+    setFiltered(
+      q
+        ? clients.filter(c =>
+            c.nom.toLowerCase().includes(q) ||
+            (c.telephone || '').includes(q) ||
+            (c.email || '').toLowerCase().includes(q) ||
+            c.code.toLowerCase().includes(q)
+          )
+        : clients
+    );
+  }, [search, clients]);
+ 
+  if (loading) {
+    return (
+      <View style={s.centered}>
+        <ActivityIndicator size="large" color={COLORS.primary} />
+      </View>
+    );
+  }
+ 
+  return (
+    <View style={s.container}>
+      {/* Header */}
+      <View style={s.header}>
+        <Text style={s.title}>Clients</Text>
+        <Text style={s.count}>{clients.length}</Text>
+        <View style={{ flex: 1 }} />
+        <TouchableOpacity
+          style={s.addBtn}
+          onPress={() => router.push('/(app)/clients/ajouter' as any)}
+        >
+          <Ionicons name="add" size={22} color="#fff" />
+        </TouchableOpacity>
+      </View>
+ 
+      <SearchBar
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Rechercher un client..."
+      />
+ 
+      <FlatList
+        data={filtered}
+        keyExtractor={item => item.id.toString()}
+        contentContainerStyle={{ paddingBottom: 20 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => { setRefreshing(true); load(); }}
+            colors={[COLORS.primary]}
+          />
+        }
+        ListEmptyComponent={
+          <EmptyState
+            icon="people-outline"
+            title="Aucun client trouvé"
+            subtitle={search ? 'Essayez un autre mot-clé' : 'Ajoutez votre premier client'}
+          />
+        }
+        renderItem={({ item }) => (
+          <TouchableOpacity
+            style={s.card}
+            onPress={() => router.push(`/(app)/clients/${item.id}` as any)}
+            activeOpacity={0.7}
+          >
+            {/* Avatar */}
+            <View style={s.avatar}>
+              <Text style={s.avatarText}>
+                {item.nom.charAt(0).toUpperCase()}
+              </Text>
+            </View>
+ 
+            {/* Info */}
+            <View style={s.info}>
+              <Text style={s.nom}>{item.nom}</Text>
+              <View style={s.detailRow}>
+                {item.telephone ? (
+                  <View style={s.detailItem}>
+                    <Ionicons name="call-outline" size={12} color={COLORS.gray} />
+                    <Text style={s.detailText}>{item.telephone}</Text>
+                  </View>
+                ) : null}
+                {item.email ? (
+                  <View style={s.detailItem}>
+                    <Ionicons name="mail-outline" size={12} color={COLORS.gray} />
+                    <Text style={s.detailText} numberOfLines={1}>{item.email}</Text>
+                  </View>
+                ) : null}
+              </View>
+            </View>
+ 
+            {/* Code + flèche */}
+            <View style={s.right}>
+              <Text style={s.code}>{item.code}</Text>
+              <Ionicons name="chevron-forward" size={16} color={COLORS.grayLight} />
+            </View>
+          </TouchableOpacity>
+        )}
+      />
+    </View>
+  );
+}
+ 
+const s = StyleSheet.create({
+  container: { flex: 1, backgroundColor: COLORS.background },
+  centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  header: {
+    flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: 16, paddingTop: 55, paddingBottom: 14,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1, borderBottomColor: COLORS.border,
+  },
+  title: { fontSize: 22, fontWeight: 'bold', color: COLORS.secondary },
+  count: {
+    fontSize: 14, color: '#fff', fontWeight: '700',
+    backgroundColor: COLORS.primary,
+    borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1,
+    marginLeft: 8, overflow: 'hidden',
+  },
+  addBtn: {
+    backgroundColor: COLORS.primary, width: 38, height: 38,
+    borderRadius: 19, justifyContent: 'center', alignItems: 'center',
+  },
+  card: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: '#fff',
+    marginHorizontal: 16, marginBottom: 8,
+    borderRadius: 12, padding: 13,
+    elevation: 2,
+    shadowColor: '#000', shadowOpacity: 0.06,
+    shadowRadius: 4, shadowOffset: { width: 0, height: 2 },
+  },
+  avatar: {
+    width: 46, height: 46, borderRadius: 23,
+    backgroundColor: COLORS.primaryLight,
+    justifyContent: 'center', alignItems: 'center',
+    marginRight: 12,
+  },
+  avatarText: { fontSize: 20, fontWeight: 'bold', color: COLORS.primary },
+  info: { flex: 1 },
+  nom: { fontSize: 15, fontWeight: '600', color: COLORS.secondary },
+  detailRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 },
+  detailItem: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  detailText: { fontSize: 12, color: COLORS.gray },
+  right: { alignItems: 'flex-end', gap: 4 },
+  code: { fontSize: 11, color: COLORS.gray },
+});
+ 
+========== app/(app)/commandes/index.tsx ==========
+
+// app/(app)/commandes/index.tsx — Pharmy-C v4.3
+
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View, Text, StyleSheet, FlatList, TouchableOpacity,
+  ActivityIndicator, RefreshControl, Alert,
+} from 'react-native';
+import { useRouter }       from 'expo-router';
+import { Ionicons }        from '@expo/vector-icons';
+import { venteService }    from '../../../src/services/venteService';
+import { Vente }           from '../../../src/types';
+import { formatDateTime }  from '../../../src/utils/formatters';
+import { EmptyState }      from '../../../src/components/shared/EmptyState';
+import { COLORS }          from '../../../src/constants/colors';
+import { useDevise }       from '../../../src/context/DeviseContext';
+
+export default function CommandesScreen() {
+  const router     = useRouter();
+  const { format } = useDevise();
+
+  const [commandes,  setCommandes]  = useState<Vente[]>([]);
+  const [loading,    setLoading]    = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [activeTab,  setActiveTab]  = useState<'brouillon' | 'confirmee'>('brouillon');
+
+  const load = useCallback(async () => {
+    try {
+      // FIX #1 : getAll() n'existe plus → getVentes()
+      // FIX #2 : une seule requête par onglet
+      const res  = await venteService.getVentes({ statut: activeTab });
+      const data = (res as any)?.data ?? res;
+      setCommandes(Array.isArray(data) ? data : []);
+    } catch {
+      Alert.alert('Erreur', 'Impossible de charger les commandes');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [activeTab]);
+
+  useEffect(() => { setLoading(true); load(); }, [activeTab]);
+
+  const totalCommandes = commandes.reduce((s, v) => s + Number(v.total ?? 0), 0);
+
+  if (loading) return (
+    <View style={cm.centered}>
+      <ActivityIndicator size="large" color={COLORS.primary} />
+    </View>
+  );
+
+  return (
+    <View style={cm.container}>
+
+      {/* ── Header ── */}
+      <View style={cm.header}>
+        <Text style={cm.title}>Commandes</Text>
+        <TouchableOpacity
+          style={cm.addBtn}
+          onPress={() => router.push('/(app)/ventes/ajouter' as any)}
+        >
+          <Ionicons name="add" size={22} color="#fff" />
+        </TouchableOpacity>
+      </View>
+
+      {/* ── Onglets ── */}
+      <View style={cm.tabs}>
+        {(['brouillon', 'confirmee'] as const).map(tab => (
+          <TouchableOpacity
+            key={tab}
+            style={[cm.tab, activeTab === tab && cm.tabActive]}
+            onPress={() => setActiveTab(tab)}
+          >
+            <Text style={[cm.tabText, activeTab === tab && cm.tabTextActive]}>
+              {tab === 'brouillon' ? 'À valider' : 'À encaisser'}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {/* ── Barre résumé ── */}
+      {commandes.length > 0 && (
+        <View style={cm.summaryBar}>
+          <Text style={cm.summaryText}>
+            {`${commandes.length} commande${commandes.length > 1 ? 's' : ''} · `}
+            <Text style={{ color: COLORS.primary, fontWeight: '700' }}>
+              {format(totalCommandes)}
+            </Text>
+          </Text>
+        </View>
+      )}
+
+      {/* ── Liste ── */}
+      <FlatList
+        data={commandes}
+        keyExtractor={item => item.id.toString()}
+        contentContainerStyle={{ paddingBottom: 20 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => { setRefreshing(true); load(); }}
+            colors={[COLORS.primary]}
+            tintColor={COLORS.primary}
+          />
+        }
+        ListEmptyComponent={
+          <EmptyState
+            icon="clipboard-outline"
+            title={activeTab === 'brouillon' ? 'Aucune commande en attente' : 'Aucune commande à encaisser'}
+            subtitle="Créez une nouvelle vente depuis l'icône +"
+          />
+        }
+        renderItem={({ item }) => (
+          <TouchableOpacity
+            style={cm.card}
+            onPress={() => router.push(`/(app)/ventes/${item.id}` as any)}
+            activeOpacity={0.75}
+          >
+            <View style={[
+              cm.indicator,
+              { backgroundColor: activeTab === 'brouillon' ? COLORS.warning : COLORS.info },
+            ]} />
+            <View style={cm.cardContent}>
+              <View style={cm.cardTop}>
+                <Text style={cm.code}>{item.code}</Text>
+                <Text style={cm.total}>{format(item.total)}</Text>
+              </View>
+              <Text style={cm.client}>{item.client_nom || 'Client anonyme'}</Text>
+              <View style={cm.cardBottom}>
+                <Text style={cm.date}>{formatDateTime(item.date_vente)}</Text>
+                {item.reste_a_payer > 0 && (
+                  <Text style={cm.reste}>{`Reste : ${format(item.reste_a_payer)}`}</Text>
+                )}
+              </View>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={COLORS.gray} style={{ paddingRight: 12 }} />
+          </TouchableOpacity>
+        )}
+      />
+    </View>
+  );
+}
+
+const cm = StyleSheet.create({
+  container:     { flex: 1, backgroundColor: COLORS.background },
+  centered:      { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  header:        { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 55, paddingBottom: 14, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  title:         { fontSize: 22, fontWeight: 'bold', color: COLORS.secondary },
+  addBtn:        { backgroundColor: COLORS.primary, width: 38, height: 38, borderRadius: 19, justifyContent: 'center', alignItems: 'center' },
+  tabs:          { flexDirection: 'row', backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  tab:           { flex: 1, paddingVertical: 14, alignItems: 'center' },
+  tabActive:     { borderBottomWidth: 2, borderBottomColor: COLORS.primary },
+  tabText:       { fontSize: 14, color: COLORS.gray, fontWeight: '500' },
+  tabTextActive: { color: COLORS.primary, fontWeight: '700' },
+  summaryBar:    { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: COLORS.primaryLight, borderBottomWidth: 1, borderBottomColor: '#c8f0e0' },
+  summaryText:   { fontSize: 13, color: COLORS.secondary },
+  card:          { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', marginHorizontal: 16, marginBottom: 8, borderRadius: 10, overflow: 'hidden', elevation: 1, marginTop: 4 },
+  indicator:     { width: 4, alignSelf: 'stretch' },
+  cardContent:   { flex: 1, padding: 14 },
+  cardTop:       { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
+  code:          { fontSize: 14, fontWeight: '700', color: COLORS.secondary },
+  total:         { fontSize: 16, fontWeight: 'bold', color: COLORS.primary },
+  client:        { fontSize: 13, color: COLORS.gray, marginBottom: 4 },
+  cardBottom:    { flexDirection: 'row', justifyContent: 'space-between' },
+  date:          { fontSize: 11, color: COLORS.gray },
+  reste:         { fontSize: 12, color: COLORS.danger, fontWeight: '600' },
+});
+========== app/(app)/produits/[id].tsx ==========
+
+// app/(app)/produits/[id].tsx — version finale avec image fonctionnelle
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View, Text, StyleSheet, ScrollView, TouchableOpacity,
+  ActivityIndicator, Alert, RefreshControl, Image,
+} from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Ionicons }        from '@expo/vector-icons';
+import { produitService }  from '../../../src/services/produitService';
+import { useDevise }       from '../../../src/context/DeviseContext';
+import { useAuth }         from '../../../src/context/AuthContext';
+import { COLORS }          from '../../../src/constants/colors';
+import { API_BASE_URL }    from '../../../src/constants/config'; // ← IMPORTANT
+import { Produit }         from '../../../src/types';
+import { useNavigationHistory } from '../../../src/context/NavigationHistoryContext';
+//import { useBackNavigation } from '../../../src/hooks/useBackNavigation';
+
+const ROLES_MODIF = ['proprietaire', 'gestionnaire_stock', 'admin'];
+
+function StatutStock({ produit }: { produit: Produit }) {
+  const stock = produit.stock_total_piece ?? 0;
+  const seuil = produit.seuil_alerte ?? 0;
+  if (stock === 0)        return <View style={[sd.badge, { backgroundColor: '#fde8e8' }]}><Text style={[sd.badgeText, { color: COLORS.danger }]}>🚨 Rupture</Text></View>;
+  if (stock <= seuil)     return <View style={[sd.badge, { backgroundColor: '#fef3e2' }]}><Text style={[sd.badgeText, { color: COLORS.warning }]}>⚠️ Stock faible</Text></View>;
+  return <View style={[sd.badge, { backgroundColor: '#f0fdf4' }]}><Text style={[sd.badgeText, { color: '#16a34a' }]}>✓ En stock</Text></View>;
+}
+
+export default function ProduitDetailScreen() {
+  const { id }      = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  //const { goBack } = useBackNavigation('/(app)/produits');
+  const { format }  = useDevise();
+  const { user }    = useAuth();
+
+  const history = useNavigationHistory();
+
+  const [produit,    setProduit]    = useState<Produit | null>(null);
+  const [loading,    setLoading]    = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const canModifier = ROLES_MODIF.includes(user?.role ?? '');
+
+  const load = useCallback(async () => {
+    try {
+      const res = await produitService.getProduit(Number(id));
+      const p   = (res as any)?.data ?? res;
+      setProduit(p);
+    } catch {
+      Alert.alert('Erreur', 'Produit introuvable', [{ text: 'OK', onPress: () => history.goBack() }]);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [id]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const handleSupprimer = () => {
+    Alert.alert(
+      'Supprimer ce produit ?',
+      `"${produit?.nom}" sera désactivé. Cette action est irréversible.`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Supprimer', style: 'destructive',
+          onPress: async () => {
+            try {
+              await produitService.deleteProduit(Number(id));
+              history.push('/(app)/produits' as any);
+            } catch (e: any) {
+              Alert.alert('Erreur', e.response?.data?.detail || 'Impossible de supprimer');
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  if (loading) return (
+    <View style={sd.centered}><ActivityIndicator size="large" color={COLORS.primary} /></View>
+  );
+  if (!produit) return null;
+
+  // Calculs
+  const qpb = produit.quantite_par_boite   || 1;
+  const ppb = produit.pieces_par_plaquette || 1;
+  const sb  = produit.stock_boite          || 0;
+  const totalBlisters = sb * qpb;
+  const totalPieces   = produit.stock_total_piece ?? (sb * qpb * ppb);
+
+  const prixBlister = produit.prix_plaquette ?? produit.prix_vente / qpb;
+  const prixPiece   = produit.prix_piece     ?? produit.prix_vente / qpb / ppb;
+
+  // Expiration
+  let joursExp: number | null = null;
+  let expirationAlerte = false;
+  if (produit.date_expiration) {
+    const exp  = new Date(produit.date_expiration);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    joursExp = Math.ceil((exp.getTime() - today.getTime()) / 86400000);
+    expirationAlerte = joursExp <= 30;
+  }
+
+  // Construction de l'URL de l'image (comme dans index.tsx)
+  const imageUrl = (produit as any).image_url
+    ? `${API_BASE_URL}${(produit as any).image_url}`
+    : null;
+
+  return (
+    <View style={sd.container}>
+      {/* ── Header ── */}
+      <View style={sd.header}>
+        <TouchableOpacity onPress={history.goBack}>
+          <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
+        </TouchableOpacity>
+        <View style={{ flex: 1, marginLeft: 12 }}>
+          <Text style={sd.headerTitle} numberOfLines={1}>{produit.nom}</Text>
+          <Text style={sd.headerCode}>{produit.code}</Text>
+        </View>
+        {canModifier && (
+          <TouchableOpacity
+            style={sd.editBtn}
+            onPress={() => history.push(`/(app)/produits/modifier/${id}` as any)}
+          >
+            <Ionicons name="create-outline" size={20} color={COLORS.primary} />
+            <Text style={sd.editBtnText}>Modifier</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
+      <ScrollView
+        refreshControl={
+          <RefreshControl refreshing={refreshing}
+            onRefresh={() => { setRefreshing(true); load(); }}
+            colors={[COLORS.primary]} tintColor={COLORS.primary} />
+        }
+      >
+        {/* ── IMAGE DU PRODUIT (identique à l'affichage liste) ── */}
+        {imageUrl ? (
+          <Image source={{ uri: imageUrl }} style={sd.productImage} resizeMode="cover" />
+        ) : (
+          <View style={sd.imagePlaceholder}>
+            <Ionicons name="cube" size={48} color={COLORS.gray} />
+            <Text style={sd.placeholderText}>Aucune image</Text>
+          </View>
+        )}
+
+        {/* ── Statut + catégorie ── */}
+        <View style={sd.statusRow}>
+          <StatutStock produit={produit} />
+          {produit.categorie && (
+            <View style={sd.catBadge}>
+              <Text style={sd.catText}>{produit.categorie}</Text>
+            </View>
+          )}
+          {expirationAlerte && joursExp !== null && (
+            <View style={[sd.badge, { backgroundColor: joursExp < 0 ? '#fde8e8' : '#fef3e2' }]}>
+              <Text style={[sd.badgeText, { color: joursExp < 0 ? COLORS.danger : COLORS.warning }]}>
+                {joursExp < 0 ? '❌ Expiré' : `⏰ Exp. dans ${joursExp}j`}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {/* ── Stock visuel ── */}
+        <View style={sd.card}>
+          <Text style={sd.cardTitle}>📦 Stock actuel</Text>
+          <View style={sd.stockGrid}>
+            {[
+              { label: 'Boîtes',   val: sb,            color: COLORS.primary,  bg: '#eff6ff' },
+              { label: 'Blisters', val: totalBlisters, color: '#7c3aed',       bg: '#f5f3ff' },
+              { label: 'Pièces',   val: totalPieces,   color: '#16a34a',       bg: '#f0fdf4' },
+            ].map(item => (
+              <View key={item.label} style={[sd.stockItem, { backgroundColor: item.bg }]}>
+                <Text style={[sd.stockVal, { color: item.color }]}>{item.val.toLocaleString('fr-FR')}</Text>
+                <Text style={sd.stockLabel}>{item.label}</Text>
+              </View>
+            ))}
+          </View>
+          <View style={sd.condRow}>
+            <Text style={sd.condText}>
+              1 boîte = {qpb} blister{qpb > 1 ? 's' : ''} × {ppb} pièce{ppb > 1 ? 's' : ''} = {qpb * ppb} pièces/boîte
+            </Text>
+          </View>
+          <View style={sd.seuilRow}>
+            <Ionicons name="notifications-outline" size={14} color={COLORS.gray} />
+            <Text style={sd.seuilText}>
+              Alerte déclenchée sous {produit.seuil_alerte} pièces
+            </Text>
+          </View>
+        </View>
+
+        {/* ── Prix ── */}
+        <View style={sd.card}>
+          <Text style={sd.cardTitle}>💰 Prix de vente</Text>
+          <View style={sd.prixGrid}>
+            {[
+              { label: 'Par boîte',   val: format(produit.prix_vente), note: 'prix de base' },
+              { label: 'Par blister', val: format(prixBlister),        note: `÷ ${qpb}`     },
+              { label: 'Par pièce',   val: format(prixPiece),          note: `÷ ${qpb * ppb}` },
+            ].map(p => (
+              <View key={p.label} style={sd.prixItem}>
+                <Text style={sd.prixVal}>{p.val}</Text>
+                <Text style={sd.prixLabel}>{p.label}</Text>
+                <Text style={sd.prixNote}>{p.note}</Text>
+              </View>
+            ))}
+          </View>
+          {produit.prix_gros ? (
+            <View style={sd.prixGrosRow}>
+              <Ionicons name="pricetag-outline" size={14} color={COLORS.info} />
+              <Text style={sd.prixGrosText}>Prix gros : {format(produit.prix_gros)}</Text>
+            </View>
+          ) : null}
+        </View>
+
+        {/* ── Expiration ── */}
+        {produit.date_expiration && (
+          <View style={[sd.card, expirationAlerte && { borderColor: COLORS.warning, borderWidth: 1.5 }]}>
+            <Text style={sd.cardTitle}>📅 Date d'expiration</Text>
+            <Text style={[sd.expDate, joursExp !== null && joursExp < 0 && { color: COLORS.danger }]}>
+              {new Date(produit.date_expiration).toLocaleDateString('fr-FR', {
+                day: '2-digit', month: 'long', year: 'numeric',
+              })}
+            </Text>
+            {joursExp !== null && (
+              <Text style={[sd.expJours, {
+                color: joursExp < 0 ? COLORS.danger : joursExp <= 30 ? COLORS.warning : COLORS.gray,
+              }]}>
+                {joursExp < 0
+                  ? `Expiré depuis ${Math.abs(joursExp)} jour${Math.abs(joursExp) > 1 ? 's' : ''}`
+                  : joursExp === 0
+                  ? 'Expire aujourd\'hui'
+                  : `Expire dans ${joursExp} jour${joursExp > 1 ? 's' : ''}`}
+              </Text>
+            )}
+          </View>
+        )}
+
+        {/* ── Description ── */}
+        {produit.description && (
+          <View style={sd.card}>
+            <Text style={sd.cardTitle}>📝 Description</Text>
+            <Text style={sd.descText}>{produit.description}</Text>
+          </View>
+        )}
+
+        {/* ── Actions rapides ── */}
+        {canModifier && (
+          <View style={sd.actionsGrid}>
+            <TouchableOpacity
+              style={[sd.actionBtn, { backgroundColor: '#eff6ff' }]}
+              onPress={() => history.push('/(app)/entrees-stock' as any)}
+            >
+              <Ionicons name="arrow-down-circle" size={26} color={COLORS.info} />
+              <Text style={[sd.actionText, { color: COLORS.info }]}>Entrée stock</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[sd.actionBtn, { backgroundColor: '#fef3e2' }]}
+              onPress={() => history.push('/(app)/sorties-stock' as any)}
+            >
+              <Ionicons name="arrow-up-circle" size={26} color={COLORS.warning} />
+              <Text style={[sd.actionText, { color: COLORS.warning }]}>Sortie stock</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[sd.actionBtn, { backgroundColor: '#eff6ff' }]}
+              onPress={() => history.push(`/(app)/produits/modifier/${id}` as any)}
+            >
+              <Ionicons name="create" size={26} color={COLORS.primary} />
+              <Text style={[sd.actionText, { color: COLORS.primary }]}>Modifier</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[sd.actionBtn, { backgroundColor: '#fde8e8' }]}
+              onPress={handleSupprimer}
+            >
+              <Ionicons name="trash" size={26} color={COLORS.danger} />
+              <Text style={[sd.actionText, { color: COLORS.danger }]}>Supprimer</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        <View style={{ height: 40 }} />
+      </ScrollView>
+    </View>
+  );
+}
+
+const sd = StyleSheet.create({
+  container:        { flex: 1, backgroundColor: COLORS.background },
+  centered:         { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  header:           { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  headerTitle:      { fontSize: 17, fontWeight: '700', color: COLORS.secondary },
+  headerCode:       { fontSize: 11, color: COLORS.gray, marginTop: 1 },
+  editBtn:          { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: COLORS.primaryLight, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10 },
+  editBtnText:      { fontSize: 13, color: COLORS.primary, fontWeight: '600' },
+  productImage:     { width: '100%', height: 200, borderRadius: 0, backgroundColor: COLORS.grayLight },
+  imagePlaceholder: { width: '100%', height: 200, backgroundColor: COLORS.grayLight, justifyContent: 'center', alignItems: 'center' },
+  placeholderText:  { marginTop: 8, fontSize: 13, color: COLORS.gray },
+  statusRow:        { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
+  badge:            { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
+  badgeText:        { fontSize: 12, fontWeight: '600' },
+  catBadge:         { backgroundColor: '#f1f5f9', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
+  catText:          { fontSize: 12, color: COLORS.gray, fontWeight: '500' },
+  card:             { backgroundColor: '#fff', marginHorizontal: 16, marginBottom: 10, borderRadius: 14, padding: 16, elevation: 1, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
+  cardTitle:        { fontSize: 13, fontWeight: '700', color: COLORS.secondary, marginBottom: 14 },
+  stockGrid:        { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  stockItem:        { flex: 1, borderRadius: 10, padding: 12, alignItems: 'center' },
+  stockVal:         { fontSize: 22, fontWeight: 'bold' },
+  stockLabel:       { fontSize: 11, color: COLORS.gray, marginTop: 3 },
+  condRow:          { backgroundColor: '#f8fafc', borderRadius: 8, padding: 10, marginBottom: 8 },
+  condText:         { fontSize: 12, color: COLORS.secondary, textAlign: 'center' },
+  seuilRow:         { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  seuilText:        { fontSize: 12, color: COLORS.gray },
+  prixGrid:         { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  prixItem:         { flex: 1, backgroundColor: COLORS.primaryLight, borderRadius: 10, padding: 12, alignItems: 'center' },
+  prixVal:          { fontSize: 14, fontWeight: '700', color: COLORS.primary },
+  prixLabel:        { fontSize: 11, color: COLORS.secondary, marginTop: 3 },
+  prixNote:         { fontSize: 9, color: COLORS.gray, marginTop: 2 },
+  prixGrosRow:      { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  prixGrosText:     { fontSize: 12, color: COLORS.info },
+  expDate:          { fontSize: 16, fontWeight: '600', color: COLORS.secondary },
+  expJours:         { fontSize: 12, marginTop: 4 },
+  descText:         { fontSize: 14, color: COLORS.secondary, lineHeight: 20 },
+  actionsGrid:      { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 16, gap: 10, marginBottom: 8 },
+  actionBtn:        { width: '47%', borderRadius: 12, padding: 16, alignItems: 'center', gap: 8 },
+  actionText:       { fontSize: 13, fontWeight: '600' },
+});
+========== app/(app)/produits/ajouter.tsx ==========
+
+// app/(app)/produits/ajouter.tsx — Pharmy-C v4.2
+import React, { useState } from 'react';
+import {
+  View, Text, TextInput, StyleSheet, Alert, ScrollView,
+  TouchableOpacity, ActivityIndicator, Platform, Modal,
+  KeyboardAvoidingView, Image,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
+import { Ionicons } from '@expo/vector-icons';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { produitService } from '../../../src/services/produitService';
+import { COLORS } from '../../../src/constants/colors';
+import { useDevise } from '../../../src/context/DeviseContext';
+import { useNavigationHistory } from '../../../src/context/NavigationHistoryContext';
+//import { useBackNavigation } from '@/src/hooks/useBackNavigation';
+
+const CATEGORIES = [
+  'Médicament', 'Parapharmacie', 'Matériel médical',
+  'Complément alimentaire', 'Cosmétique', 'Autre',
+];
+
+// ─── Reset helper ─────────────────────────────────────────
+function getEtatInitial() {
+  return {
+    nom:                '',
+    description:        '',
+    prixVente:          '',
+    prixGros:           '',
+    stockBoite:         '0',
+    qtParBoite:         '1',
+    piecesParBlister:   '1',
+    seuilAlerte:        '5',
+    categorie:          '',
+    dateExp:            null as Date | null,
+    imageUri:           null as string | null, // uri locale pour preview avant upload
+  };
+}
+
+export default function AjouterProduitScreen() {
+  const router = useRouter();
+  //const { goBack } = useBackNavigation('/(app)/produits');
+  const { devise } = useDevise();
+
+  const [etat, setEtat] = useState(getEtatInitial());
+  const { nom, description, prixVente, prixGros, stockBoite,
+          qtParBoite, piecesParBlister, seuilAlerte, categorie,
+          dateExp, imageUri } = etat;
+
+  const set = (champ: string) => (val: any) =>
+    setEtat(prev => ({ ...prev, [champ]: val }));
+
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [tempDate, setTempDate]             = useState(new Date());
+  const [loading, setLoading]               = useState(false);
+  const [uploading, setUploading]           = useState(false);
+
+  const history = useNavigationHistory(); // pour accès direct à history.back() dans alert
+
+  // ── Dates ──────────────────────────────────────────────
+  const formatDateAffichage = (d: Date) =>
+    d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const formatDateApi = (d: Date) => d.toISOString().split('T')[0];
+
+  const onDateChange = (_: any, selected?: Date) => {
+    if (Platform.OS === 'android') {
+      setShowDatePicker(false);
+      if (selected) set('dateExp')(selected);
+    } else {
+      if (selected) setTempDate(selected);
+    }
+  };
+
+  // ── Gestion image ─────────────────────────────────────
+  const pickImage = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission refusée', 'Impossible d’accéder à la galerie.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets[0].uri) {
+      set('imageUri')(result.assets[0].uri);
+    }
+  };
+
+  // ── Calculs en temps réel ───────────────────────────────
+  const pv  = parseFloat(prixVente)    || 0;
+  const qpb = parseInt(qtParBoite)     || 1;   // blisters par boîte
+  const ppb = parseInt(piecesParBlister) || 1; // pièces par blister
+  const sb  = parseInt(stockBoite)     || 0;   // stock initial en boîtes
+
+  // Prix calculés
+  const prixBlister = pv > 0 ? Math.round(pv / qpb)       : 0;
+  const prixPiece   = pv > 0 ? Math.round(pv / qpb / ppb) : 0;
+
+  // Stock calculé
+  const totalBlisters = sb * qpb;         // blisters en stock
+  const totalPieces   = sb * qpb * ppb;   // pièces en stock
+
+  // ── Sauvegarde ─────────────────────────────────────────
+  const handleSave = async () => {
+    if (!nom.trim()) { Alert.alert('Erreur', 'Le nom est requis'); return; }
+    if (!prixVente || parseFloat(prixVente) <= 0) {
+      Alert.alert('Erreur', 'Le prix de vente doit être supérieur à 0'); return;
+    }
+    if (qpb < 1) { Alert.alert('Erreur', 'Blisters/boîte doit être ≥ 1'); return; }
+    if (ppb < 1) { Alert.alert('Erreur', 'Pièces/blister doit être ≥ 1'); return; }
+
+    setLoading(true);
+    try {
+      // 1. Création du produit
+      const createRes = await produitService.createProduit({
+        nom:                  nom.trim(),
+        description:          description.trim() || undefined,
+        prix_vente:           parseFloat(prixVente),
+        prix_gros:            prixGros ? parseFloat(prixGros) : undefined,
+        stock_boite:          sb,
+        quantite_par_boite:   qpb,
+        pieces_par_plaquette: ppb,
+        seuil_alerte:         parseInt(seuilAlerte) || 0,
+        categorie:            categorie || undefined,
+        date_expiration:      dateExp ? formatDateApi(dateExp) : undefined,
+      });
+      const produitId = (createRes.data as any)?.id ?? (createRes as any)?.id;
+
+      // 2. Upload de l'image si sélectionnée
+      if (imageUri && produitId) {
+        setUploading(true);
+        const formData = new FormData();
+        formData.append('file', {
+          uri: imageUri,
+          name: 'photo.jpg',
+          type: 'image/jpeg',
+        } as any);
+        await produitService.uploadImage(produitId, formData);
+      }
+
+      Alert.alert(
+        '✅ Produit créé !',
+        `${nom.trim()}\n${sb} boîte${sb > 1 ? 's' : ''} · ${totalBlisters} blister${totalBlisters > 1 ? 's' : ''} · ${totalPieces} pièce${totalPieces > 1 ? 's' : ''}`,
+        [{
+          text: 'Nouveau produit',
+          onPress: () => setEtat(getEtatInitial()),   // ← RESET des champs
+        }, {
+          text: 'Retour',
+          onPress: () => history.goBack(),
+        }],
+      );
+    } catch (e: any) {
+      Alert.alert('Erreur', e.response?.data?.detail || 'Erreur lors de la création');
+    } finally {
+      setLoading(false);
+      setUploading(false);
+    }
+  };
+
+  return (
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      {/* ── Header ── */}
+      <View style={pa.header}>
+        <TouchableOpacity onPress={ history.goBack }
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
+        </TouchableOpacity>
+        <Text style={pa.title}>Nouveau produit</Text>
+        <TouchableOpacity style={pa.saveBtn} onPress={handleSave} disabled={loading}>
+          {loading
+            ? <ActivityIndicator color="#fff" size="small" />
+            : <Text style={pa.saveBtnText}>Créer</Text>}
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView contentContainerStyle={pa.body} keyboardShouldPersistTaps="handled">
+
+        {/* ── Section image ── (nouveau) */}
+        <Text style={pa.section}>Image du produit</Text>
+        <View style={pa.imageSection}>
+          {imageUri ? (
+            <View style={pa.imagePreview}>
+              <Image source={{ uri: imageUri }} style={pa.image} resizeMode="cover" />
+              <TouchableOpacity style={pa.deleteImageBtn} onPress={() => set('imageUri')(null)}>
+                <Ionicons name="trash" size={20} color="#fff" />
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={pa.noImage}>
+              <Ionicons name="image-outline" size={48} color={COLORS.gray} />
+              <Text style={pa.noImageText}>Aucune image sélectionnée</Text>
+            </View>
+          )}
+          <TouchableOpacity style={pa.uploadBtn} onPress={pickImage}>
+            <Ionicons name="cloud-upload-outline" size={18} color="#fff" />
+            <Text style={pa.uploadBtnText}>Ajouter une image</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* ── Informations générales ── */}
+        <Text style={pa.section}>Informations générales</Text>
+
+        <Field label="Nom du produit *">
+          <TextInput style={pa.input} placeholder="Ex: Paracétamol 500mg"
+            value={nom} onChangeText={set('nom')} autoCapitalize="words" />
+        </Field>
+
+        <Field label="Description">
+          <TextInput style={[pa.input, { height: 76, textAlignVertical: 'top' }]}
+            placeholder="Description optionnelle" value={description}
+            onChangeText={set('description')} multiline />
+        </Field>
+
+        <Field label="Catégorie">
+          <View style={pa.chips}>
+            {CATEGORIES.map(cat => (
+              <TouchableOpacity key={cat}
+                style={[pa.chip, categorie === cat && pa.chipActive]}
+                onPress={() => set('categorie')(categorie === cat ? '' : cat)}>
+                <Text style={[pa.chipText, categorie === cat && pa.chipTextActive]}>
+                  {cat}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </Field>
+
+        {/* ── Prix ── */}
+        <Text style={pa.section}>Prix ({devise.symbole})</Text>
+        <View style={pa.row}>
+          <View style={{ flex: 1, marginRight: 8 }}>
+            <Field label={`Prix vente / boîte * (${devise.symbole})`}>
+              <TextInput style={pa.input} placeholder="0"
+                value={prixVente} onChangeText={set('prixVente')}
+                keyboardType="decimal-pad" />
+            </Field>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field label={`Prix gros (${devise.symbole})`}>
+              <TextInput style={pa.input} placeholder="0"
+                value={prixGros} onChangeText={set('prixGros')}
+                keyboardType="decimal-pad" />
+            </Field>
+          </View>
+        </View>
+
+        {/* Preview prix calculés */}
+        {pv > 0 && (
+          <View style={pa.previewBox}>
+            <Text style={pa.previewTitle}>
+              <Ionicons name="calculator-outline" size={13} color={COLORS.primary} />
+              {' '}Prix calculés automatiquement
+            </Text>
+            <View style={pa.previewRow}>
+              {[
+                { label: '1 Boîte',   val: pv,          note: 'prix saisi'     },
+                { label: '1 Blister', val: prixBlister,  note: `÷ ${qpb}`      },
+                { label: '1 Pièce',   val: prixPiece,    note: `÷ ${qpb} ÷ ${ppb}` },
+              ].map(p => (
+                <View key={p.label} style={pa.previewItem}>
+                  <Text style={pa.previewLabel}>{p.label}</Text>
+                  <Text style={pa.previewVal}>
+                    {p.val.toLocaleString('fr-FR')} {devise.symbole}
+                  </Text>
+                  <Text style={pa.previewNote}>{p.note}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {/* ── Conditionnement & Stock ── */}
+        <Text style={pa.section}>Conditionnement & Stock</Text>
+
+        {/* Schéma visuel */}
+        <View style={pa.schemaBox}>
+          <Text style={pa.schemaText}>
+            {'1 Boîte  →  '}
+            <Text style={pa.schemaBold}>{qpb} blister{qpb > 1 ? 's' : ''}</Text>
+            {'  →  '}
+            <Text style={pa.schemaBold}>{ppb} pièce{ppb > 1 ? 's' : ''}/blister</Text>
+            {'  =  '}
+            <Text style={[pa.schemaBold, { color: COLORS.primary }]}>
+              {qpb * ppb} pièce{qpb * ppb > 1 ? 's' : ''}/boîte
+            </Text>
+          </Text>
+        </View>
+
+        <View style={pa.row3}>
+          <View style={{ flex: 1, marginRight: 6 }}>
+            <Field label="Blisters / boîte">
+              <TextInput style={pa.input} placeholder="1"
+                value={qtParBoite} onChangeText={set('qtParBoite')}
+                keyboardType="number-pad" />
+            </Field>
+          </View>
+          <View style={{ flex: 1, marginRight: 6 }}>
+            <Field label="Pièces / blister">
+              <TextInput style={pa.input} placeholder="1"
+                value={piecesParBlister} onChangeText={set('piecesParBlister')}
+                keyboardType="number-pad" />
+            </Field>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field label="Stock initial (boîtes)">
+              <TextInput style={pa.input} placeholder="0"
+                value={stockBoite} onChangeText={set('stockBoite')}
+                keyboardType="number-pad" />
+            </Field>
+          </View>
+        </View>
+
+        {/* Preview stock calculé */}
+        {sb > 0 && (
+          <View style={[pa.previewBox, { backgroundColor: '#f0fdf4', borderColor: '#bbf7d0' }]}>
+            <Text style={[pa.previewTitle, { color: '#16a34a' }]}>
+              <Ionicons name="layers-outline" size={13} color="#16a34a" />
+              {' '}Stock initial calculé
+            </Text>
+            <View style={pa.previewRow}>
+              {[
+                { label: 'Boîtes',    val: `${sb}`,            note: 'stock saisi'          },
+                { label: 'Blisters',  val: `${totalBlisters}`, note: `${sb} × ${qpb}`      },
+                { label: 'Pièces',    val: `${totalPieces}`,   note: `${sb} × ${qpb} × ${ppb}` },
+              ].map(p => (
+                <View key={p.label} style={[pa.previewItem, { backgroundColor: '#fff' }]}>
+                  <Text style={pa.previewLabel}>{p.label}</Text>
+                  <Text style={[pa.previewVal, { color: '#16a34a' }]}>{p.val}</Text>
+                  <Text style={pa.previewNote}>{p.note}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
+        <Field label="Seuil d'alerte (pièces)">
+          <TextInput style={pa.input} placeholder="5"
+            value={seuilAlerte} onChangeText={set('seuilAlerte')}
+            keyboardType="number-pad" />
+          <Text style={pa.hint}>
+            Une alerte sera déclenchée quand le stock total en pièces descend sous ce seuil.
+          </Text>
+        </Field>
+
+        {/* ── Date d'expiration ── */}
+        <Text style={pa.section}>Date d'expiration</Text>
+        <Field label="Date d'expiration (optionnelle)">
+          <TouchableOpacity
+            style={pa.dateBtn}
+            onPress={() => { setTempDate(dateExp || new Date()); setShowDatePicker(true); }}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="calendar-outline" size={20}
+              color={dateExp ? COLORS.primary : COLORS.gray} />
+            <Text style={[pa.dateBtnText, !dateExp && { color: COLORS.gray }]}>
+              {dateExp ? formatDateAffichage(dateExp) : 'Sélectionner une date'}
+            </Text>
+            {dateExp && (
+              <TouchableOpacity
+                onPress={(e) => { e.stopPropagation(); set('dateExp')(null); }}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons name="close-circle" size={18} color={COLORS.gray} />
+              </TouchableOpacity>
+            )}
+          </TouchableOpacity>
+        </Field>
+
+        {/* DateTimePicker Android */}
+        {showDatePicker && Platform.OS === 'android' && (
+          <DateTimePicker
+            value={tempDate}
+            mode="date"
+            display="default"
+            onChange={onDateChange}
+            minimumDate={new Date()}
+          />
+        )}
+
+        {/* DateTimePicker iOS */}
+        {Platform.OS === 'ios' && (
+          <Modal visible={showDatePicker} transparent animationType="slide">
+            <View style={pa.dateModalOverlay}>
+              <View style={pa.dateModalCard}>
+                <View style={pa.dateModalHeader}>
+                  <TouchableOpacity onPress={() => setShowDatePicker(false)}>
+                    <Text style={pa.dateModalCancel}>Annuler</Text>
+                  </TouchableOpacity>
+                  <Text style={pa.dateModalTitle}>Date d'expiration</Text>
+                  <TouchableOpacity onPress={() => {
+                    set('dateExp')(tempDate);
+                    setShowDatePicker(false);
+                  }}>
+                    <Text style={pa.dateModalConfirm}>Confirmer</Text>
+                  </TouchableOpacity>
+                </View>
+                <DateTimePicker
+                  value={tempDate}
+                  mode="date"
+                  display="spinner"
+                  onChange={onDateChange}
+                  minimumDate={new Date()}
+                  locale="fr-FR"
+                  style={{ height: 200 }}
+                />
+              </View>
+            </View>
+          </Modal>
+        )}
+
+        <View style={{ height: 50 }} />
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <View style={pa.field}>
+      <Text style={pa.fieldLabel}>{label}</Text>
+      {children}
+    </View>
+  );
+}
+
+const pa = StyleSheet.create({
+  header:            { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  title:             { fontSize: 18, fontWeight: '700', color: COLORS.secondary },
+  saveBtn:           { backgroundColor: COLORS.primary, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 10 },
+  saveBtnText:       { color: '#fff', fontWeight: '700', fontSize: 14 },
+  body:              { padding: 16 },
+  section:           { fontSize: 11, fontWeight: '700', color: COLORS.gray, textTransform: 'uppercase', letterSpacing: 1, marginTop: 20, marginBottom: 10 },
+  field:             { marginBottom: 12 },
+  fieldLabel:        { fontSize: 13, fontWeight: '600', color: COLORS.secondary, marginBottom: 6 },
+  input:             { borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 13, paddingVertical: 11, fontSize: 15, color: COLORS.secondary, backgroundColor: '#fff' },
+  hint:              { fontSize: 11, color: COLORS.gray, marginTop: 5, paddingHorizontal: 2 },
+  row:               { flexDirection: 'row' },
+  row3:              { flexDirection: 'row' },
+
+  // Catégorie chips
+  chips:             { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip:              { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, borderWidth: 1.5, borderColor: COLORS.border, backgroundColor: '#fff' },
+  chipActive:        { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  chipText:          { fontSize: 13, color: COLORS.gray },
+  chipTextActive:    { color: '#fff', fontWeight: '600' },
+
+  // Preview box générique
+  previewBox:        { backgroundColor: COLORS.primaryLight, borderRadius: 12, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#c8f0e0' },
+  previewTitle:      { fontSize: 12, fontWeight: '700', color: COLORS.primary, marginBottom: 10 },
+  previewRow:        { flexDirection: 'row', gap: 8 },
+  previewItem:       { flex: 1, backgroundColor: '#fff', borderRadius: 8, padding: 10, alignItems: 'center' },
+  previewLabel:      { fontSize: 11, color: COLORS.gray, marginBottom: 4 },
+  previewVal:        { fontSize: 13, fontWeight: '700', color: COLORS.primary },
+  previewNote:       { fontSize: 9, color: COLORS.gray, marginTop: 2 },
+
+  // Schéma visuel conditionnement
+  schemaBox:         { backgroundColor: '#f8fafc', borderRadius: 10, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: COLORS.border },
+  schemaText:        { fontSize: 12, color: COLORS.gray, textAlign: 'center' },
+  schemaBold:        { fontWeight: '700', color: COLORS.secondary },
+
+  // Date picker
+  dateBtn:           { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 13, paddingVertical: 12, backgroundColor: '#fff' },
+  dateBtnText:       { flex: 1, fontSize: 15, color: COLORS.secondary },
+  dateModalOverlay:  { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  dateModalCard:     { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 30 },
+  dateModalHeader:   { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  dateModalTitle:    { fontSize: 16, fontWeight: '700', color: COLORS.secondary },
+  dateModalCancel:   { fontSize: 15, color: COLORS.gray },
+  dateModalConfirm:  { fontSize: 15, color: COLORS.primary, fontWeight: '700' },
+
+  // Styles pour l'image
+  imageSection:      { marginBottom: 20 },
+  imagePreview:      { position: 'relative', marginBottom: 12, borderRadius: 12, overflow: 'hidden', backgroundColor: '#f1f5f9' },
+  image:             { width: '100%', height: 180, borderRadius: 12 },
+  deleteImageBtn:    { position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.6)', padding: 8, borderRadius: 20 },
+  noImage:           { backgroundColor: '#f8fafc', height: 180, justifyContent: 'center', alignItems: 'center', borderRadius: 12, borderWidth: 1, borderColor: COLORS.border, marginBottom: 12 },
+  noImageText:       { marginTop: 8, fontSize: 13, color: COLORS.gray },
+  uploadBtn:         { backgroundColor: COLORS.primary, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, paddingVertical: 12, borderRadius: 10 },
+  uploadBtnText:     { color: '#fff', fontWeight: '600', fontSize: 14 },
+});
+
+
+
+========== app/(app)/produits/index.tsx ==========
+
+
+// ============================================================
+// CORRECTION — app/(app)/produits/index.tsx
+
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View, Text, StyleSheet, FlatList, TouchableOpacity,
+  Image, Alert, ActivityIndicator, RefreshControl,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { produitService } from '../../../src/services/produitService';
+import { Produit } from '../../../src/types';
+import { formatDate } from '../../../src/utils/formatters';
+import { SearchBar } from '../../../src/components/shared/SearchBar';
+import { EmptyState } from '../../../src/components/shared/EmptyState';
+import { COLORS } from '../../../src/constants/colors';
+import { useAuth } from '../../../src/context/AuthContext';
+import { ROLES } from '../../../src/constants/roles';
+import { API_BASE_URL } from '../../../src/constants/config';
+import { useDevise } from '../../../src/context/DeviseContext'; // ✅ CORRIGÉ
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
+//import { useBackNavigation } from '@/src/hooks/useBackNavigation';
+
+export default function ProduitsScreen() {
+  const router = useRouter();
+  const { user } = useAuth();
+  const { format } = useDevise();
+  const isProprietaire = user?.role === ROLES.PROPRIETAIRE || user?.role === ROLES.ADMIN;
+  //const { goBack } = useBackNavigation('/(app)/produits');
+  const [produits, setProduits]     = useState<Produit[]>([]);
+  const [filtered, setFiltered]     = useState<Produit[]>([]);
+  const [loading, setLoading]       = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [search, setSearch]         = useState('');
+
+  const history = useNavigationHistory();
+
+  const load = useCallback(async () => {
+    try {
+      const res = await produitService.getProduits();
+      setProduits(res.data);
+      setFiltered(res.data);
+    } catch {
+      Alert.alert('Erreur', 'Impossible de charger les produits');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, []);
+
+  useEffect(() => {
+    const q = search.toLowerCase();
+    setFiltered(q
+      ? produits.filter(p =>
+          p.nom.toLowerCase().includes(q) ||
+          p.code.toLowerCase().includes(q) ||
+          (p.categorie || '').toLowerCase().includes(q)
+        )
+      : produits
+    );
+  }, [search, produits]);
+
+  const handleDelete = (item: Produit) => {
+    Alert.alert('Supprimer ?', `"${item.nom}" sera supprimé.`, [
+      { text: 'Annuler', style: 'cancel' },
+      {
+        text: 'Supprimer', style: 'destructive',
+        onPress: async () => {
+          try {
+            await produitService.deleteProduit(item.id);
+            setProduits(prev => prev.filter(p => p.id !== item.id));
+          } catch (e: any) {
+            Alert.alert('Erreur', e.response?.data?.detail || 'Impossible de supprimer');
+          }
+        },
+      },
+    ]);
+  };
+
+  const getStockBadge = (p: Produit) => {
+    if (!p.stock_total_piece)                  return { color: COLORS.danger,  label: 'Rupture' };
+    if (p.stock_total_piece <= p.seuil_alerte) return { color: COLORS.warning, label: 'Faible'  };
+    return                                            { color: COLORS.primary, label: 'OK'      };
+  };
+
+  if (loading) {
+    return <View style={pl.centered}><ActivityIndicator size="large" color={COLORS.primary} /></View>;
+  }
+
+  return (
+    <View style={pl.container}>
+      <View style={pl.header}>
+        <Text style={pl.title}>Produits</Text>
+        {isProprietaire && (
+          <TouchableOpacity style={pl.addBtn}
+            onPress={() => history.push('/(app)/produits/ajouter' as any)}>
+            <Ionicons name="add" size={22} color="#fff" />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      <SearchBar value={search} onChangeText={setSearch} placeholder="Nom, code, catégorie..." />
+
+      <FlatList
+        data={filtered}
+        keyExtractor={item => item.id.toString()}
+        contentContainerStyle={{ paddingVertical: 8 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => { setRefreshing(true); load(); }}
+            colors={[COLORS.primary]}
+          />
+        }
+        ListEmptyComponent={
+          <EmptyState
+            icon="cube-outline"
+            title="Aucun produit"
+            subtitle={isProprietaire ? 'Appuyez sur + pour ajouter' : undefined}
+          />
+        }
+        renderItem={({ item }) => {
+          const badge    = getStockBadge(item);
+          const imageUrl = (item as any).image_url
+            ? `${API_BASE_URL}${(item as any).image_url}`
+            : null;
+
+          return (
+            <TouchableOpacity
+              style={pl.card}
+              onPress={() => history.push(`/(app)/produits/${item.id}` as any)}
+              activeOpacity={0.78}
+            >
+              {/* Image ou placeholder */}
+              {imageUrl ? (
+                <Image source={{ uri: imageUrl }} style={pl.img} resizeMode="cover" />
+              ) : (
+                <View style={pl.imgPlaceholder}>
+                  <Ionicons name="cube" size={24} color={COLORS.gray} />
+                </View>
+              )}
+
+              {/* Infos */}
+              <View style={pl.info}>
+                <View style={pl.row}>
+                  <Text style={pl.nom} numberOfLines={1}>{item.nom}</Text>
+                  <View style={[pl.badge, { backgroundColor: badge.color + '20' }]}>
+                    <Text style={[pl.badgeText, { color: badge.color }]}>{badge.label}</Text>
+                  </View>
+                </View>
+                <Text style={pl.code}>
+                  {item.code}{item.categorie ? ` · ${item.categorie}` : ''}
+                </Text>
+                <View style={pl.bottomRow}>
+                  <Text style={pl.prix}>{format(item.prix_vente)}</Text>
+                  <Text style={[pl.stock, { color: badge.color }]}>
+                    {item.stock_boite} bt · {item.stock_total_piece} pcs
+                  </Text>
+                </View>
+                {item.date_expiration && (
+                  <Text style={pl.exp}>Exp. {formatDate(item.date_expiration)}</Text>
+                )}
+              </View>
+
+              {/* Actions propriétaire */}
+              {isProprietaire && (
+                <View style={pl.actions}>
+                  <TouchableOpacity
+                    style={pl.actionEdit}
+                    onPress={() => history.replace(`/(app)/produits/modifier/${item.id}` as any)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons name="pencil" size={15} color={COLORS.primary} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={pl.actionDel}
+                    onPress={() => handleDelete(item)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons name="trash-outline" size={15} color={COLORS.danger} />
+                  </TouchableOpacity>
+                </View>
+              )}
+            </TouchableOpacity>
+          );
+        }}
+      />
+    </View>
+  );
+}
+
+const pl = StyleSheet.create({
+  container:      { flex: 1, backgroundColor: COLORS.background },
+  centered:       { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  header:         { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  title:          { fontSize: 22, fontWeight: 'bold', color: COLORS.secondary },
+  addBtn:         { backgroundColor: COLORS.primary, width: 38, height: 38, borderRadius: 19, justifyContent: 'center', alignItems: 'center' },
+  card:           { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', marginHorizontal: 12, marginBottom: 8, borderRadius: 12, padding: 10, elevation: 2, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
+  img:            { width: 60, height: 60, borderRadius: 10, backgroundColor: COLORS.grayLight },
+  imgPlaceholder: { width: 60, height: 60, borderRadius: 10, backgroundColor: COLORS.grayLight, justifyContent: 'center', alignItems: 'center' },
+  info:           { flex: 1, marginLeft: 10 },
+  row:            { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  nom:            { fontSize: 14, fontWeight: '700', color: COLORS.secondary, flex: 1, marginRight: 6 },
+  badge:          { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8 },
+  badgeText:      { fontSize: 10, fontWeight: '700' },
+  code:           { fontSize: 11, color: COLORS.gray, marginTop: 2 },
+  bottomRow:      { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
+  prix:           { fontSize: 13, fontWeight: '700', color: COLORS.primary },
+  stock:          { fontSize: 11, fontWeight: '600' },
+  exp:            { fontSize: 10, color: COLORS.warning, marginTop: 2 },
+  actions:        { flexDirection: 'column', gap: 6, paddingLeft: 6 },
+  actionEdit:     { width: 30, height: 30, borderRadius: 8, backgroundColor: COLORS.primaryLight, justifyContent: 'center', alignItems: 'center' },
+  actionDel:      { width: 30, height: 30, borderRadius: 8, backgroundColor: '#fdedec', justifyContent: 'center', alignItems: 'center' },
+});
+========== app/(app)/produits/modifier/[id].tsx ==========
+
+// app/(app)/produits/modifier/[id].tsx
+import React, { useState, useEffect } from 'react';
+import {
+  View, Text, TextInput, StyleSheet, Alert, ScrollView,
+  TouchableOpacity, ActivityIndicator, Platform, Modal,
+  KeyboardAvoidingView, Image, BackHandler,
+} from 'react-native';
+import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
+import { Ionicons } from '@expo/vector-icons';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { produitService } from '../../../../src/services/produitService';
+import { useAuth } from '../../../../src/context/AuthContext';
+import { COLORS } from '../../../../src/constants/colors';
+import { useDevise } from '../../../../src/context/DeviseContext';
+import { API_BASE_URL } from '../../../../src/constants/config';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
+
+const CATEGORIES = [
+  'Médicament', 'Parapharmacie', 'Matériel médical',
+  'Complément alimentaire', 'Cosmétique', 'Autre',
+];
+
+const ROLES_MODIF = ['proprietaire', 'gestionnaire_stock', 'admin'];
+
+export default function ModifierProduitScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const history = useNavigationHistory();
+  const navigation = useNavigation();
+  const { devise } = useDevise();
+  const { user } = useAuth();
+
+  const [loadingInit, setLoadingInit] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  // Champs
+  const [nom, setNom] = useState('');
+  const [description, setDescription] = useState('');
+  const [prixVente, setPrixVente] = useState('');
+  const [prixGros, setPrixGros] = useState('');
+  const [stockBoite, setStockBoite] = useState('0');
+  const [qtParBoite, setQtParBoite] = useState('1');
+  const [piecesParBlister, setPiecesParBlister] = useState('1');
+  const [seuilAlerte, setSeuilAlerte] = useState('5');
+  const [categorie, setCategorie] = useState('');
+  const [dateExp, setDateExp] = useState<Date | null>(null);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [tempDate, setTempDate] = useState(new Date());
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+
+  // Vérification rôle
+  useEffect(() => {
+    if (!ROLES_MODIF.includes(user?.role ?? '')) {
+      Alert.alert('Accès refusé', 'Seuls le propriétaire et le gestionnaire peuvent modifier un produit.', [
+        { text: 'OK', onPress: () => history.replace('/(app)/produits') },
+      ]);
+    }
+  }, [user]);
+
+  // Chargement du produit
+  useEffect(() => {
+    produitService.getProduit(Number(id))
+      .then(res => {
+        const p = (res as any)?.data ?? res;
+        if (!p) { history.replace('/(app)/produits'); return; }
+        setNom(String(p.nom ?? ''));
+        setDescription(String(p.description ?? ''));
+        setPrixVente(String(p.prix_vente ?? ''));
+        setPrixGros(p.prix_gros ? String(p.prix_gros) : '');
+        setStockBoite(String(p.stock_boite ?? 0));
+        setQtParBoite(String(p.quantite_par_boite ?? 1));
+        setPiecesParBlister(String(p.pieces_par_plaquette ?? 1));
+        setSeuilAlerte(String(p.seuil_alerte ?? 5));
+        setCategorie(p.categorie ?? '');
+        if (p.date_expiration) setDateExp(new Date(p.date_expiration));
+        setImageUrl(p.image_url ?? null);
+      })
+      .catch(() => { Alert.alert('Erreur', 'Produit introuvable'); history.replace('/(app)/produits'); })
+      .finally(() => setLoadingInit(false));
+  }, [id]);
+
+  // // Gestion du bouton physique Retour
+  // useEffect(() => {
+  //   const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
+  //     router.replace('/(app)/produits');
+  //     return true;
+  //   });
+  //   return () => backHandler.remove();
+  // }, [router]);
+
+  // Personnalisation de la flèche retour dans le header
+  useEffect(() => {
+    navigation.setOptions({
+      // headerLeft: () => (
+      //   <TouchableOpacity
+      //     onPress={() => history.goBack()}
+      //     hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+      //     style={{ marginLeft: 14 }}
+      //   >
+      //     <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
+      //   </TouchableOpacity>
+      // ),
+    });
+  }, [navigation]);
+
+  // Calculs
+  const pv = parseFloat(prixVente) || 0;
+  const qpb = parseInt(qtParBoite) || 1;
+  const ppb = parseInt(piecesParBlister) || 1;
+  const sb = parseInt(stockBoite) || 0;
+
+  const prixBlister = pv > 0 ? Math.round(pv / qpb) : 0;
+  const prixPiece = pv > 0 ? Math.round(pv / qpb / ppb) : 0;
+  const totalBlisters = sb * qpb;
+  const totalPieces = sb * qpb * ppb;
+
+  const formatDateAffichage = (d: Date) =>
+    d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const formatDateApi = (d: Date) => d.toISOString().split('T')[0];
+
+  const onDateChange = (_: any, selected?: Date) => {
+    if (Platform.OS === 'android') {
+      setShowDatePicker(false);
+      if (selected) setDateExp(selected);
+    } else {
+      if (selected) setTempDate(selected);
+    }
+  };
+
+  const fullImageUrl = imageUrl ? `${API_BASE_URL}${imageUrl}` : null;
+
+  const pickImage = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission refusée', 'Impossible d’accéder à la galerie.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets[0].uri) {
+      const uri = result.assets[0].uri;
+      const formData = new FormData();
+      formData.append('file', {
+        uri,
+        name: 'photo.jpg',
+        type: 'image/jpeg',
+      } as any);
+      setUploading(true);
+      try {
+        await produitService.uploadImage(Number(id), formData);
+        const res = await produitService.getProduit(Number(id));
+        const p = (res as any)?.data ?? res;
+        setImageUrl(p.image_url);
+        Alert.alert('Succès', 'Image mise à jour');
+      } catch (e: any) {
+        Alert.alert('Erreur', e.response?.data?.detail || 'Échec de l’upload');
+      } finally {
+        setUploading(false);
+      }
+    }
+  };
+
+  const deleteImage = async () => {
+    if (!imageUrl) return;
+    Alert.alert(
+      'Supprimer l’image ?',
+      'Cette action est irréversible.',
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Supprimer',
+          style: 'destructive',
+          onPress: async () => {
+            setDeleting(true);
+            try {
+              await produitService.deleteImage(Number(id));
+              setImageUrl(null);
+              Alert.alert('Image supprimée');
+            } catch (e: any) {
+              Alert.alert('Erreur', e.response?.data?.detail || 'Impossible de supprimer');
+            } finally {
+              setDeleting(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const handleSave = async () => {
+    if (!nom.trim()) { Alert.alert('Erreur', 'Le nom est requis'); return; }
+    if (!prixVente || parseFloat(prixVente) <= 0) {
+      Alert.alert('Erreur', 'Le prix de vente doit être supérieur à 0'); return;
+    }
+    if (qpb < 1) { Alert.alert('Erreur', 'Blisters/boîte doit être ≥ 1'); return; }
+    if (ppb < 1) { Alert.alert('Erreur', 'Pièces/blister doit être ≥ 1'); return; }
+
+    setSaving(true);
+    try {
+      await produitService.updateProduit(Number(id), {
+        nom: nom.trim(),
+        description: description.trim() || undefined,
+        prix_vente: parseFloat(prixVente),
+        prix_gros: prixGros ? parseFloat(prixGros) : undefined,
+        stock_boite: sb,
+        quantite_par_boite: qpb,
+        pieces_par_plaquette: ppb,
+        seuil_alerte: parseInt(seuilAlerte) || 0,
+        categorie: categorie || undefined,
+        date_expiration: dateExp ? formatDateApi(dateExp) : null,
+      });
+
+      Alert.alert('✅ Produit mis à jour', nom.trim(), [
+        { text: 'OK', onPress: () => history.replace(`/(app)/produits/${id}`) },
+      ]);
+    } catch (e: any) {
+      Alert.alert('Erreur', e.response?.data?.detail || 'Erreur lors de la mise à jour');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loadingInit) return (
+    <View style={styles.centered}><ActivityIndicator size="large" color={COLORS.primary} /></View>
+  );
+
+  return (
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      {/* Header personnalisé (car on a désactivé le header par défaut) */}
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => history.replace('/(app)/produits')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
+        </TouchableOpacity>
+        <Text style={styles.title}>Modifier le produit</Text>
+        <TouchableOpacity style={styles.saveBtn} onPress={handleSave} disabled={saving}>
+          {saving
+            ? <ActivityIndicator color="#fff" size="small" />
+            : <Text style={styles.saveBtnText}>Enregistrer</Text>}
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+
+        {/* Section image */}
+        <Text style={styles.section}>Image du produit</Text>
+        <View style={styles.imageSection}>
+          {fullImageUrl ? (
+            <View style={styles.imagePreview}>
+              <Image source={{ uri: fullImageUrl }} style={styles.image} resizeMode="cover" />
+              <TouchableOpacity style={styles.deleteImageBtn} onPress={deleteImage} disabled={deleting}>
+                {deleting ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="trash" size={20} color="#fff" />}
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.noImage}>
+              <Ionicons name="image-outline" size={48} color={COLORS.gray} />
+              <Text style={styles.noImageText}>Aucune image</Text>
+            </View>
+          )}
+          <TouchableOpacity style={styles.uploadBtn} onPress={pickImage} disabled={uploading}>
+            {uploading ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <>
+                <Ionicons name="cloud-upload-outline" size={18} color="#fff" />
+                <Text style={styles.uploadBtnText}>Changer l’image</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        {/* Informations générales */}
+        <Text style={styles.section}>Informations générales</Text>
+
+        <Field label="Nom du produit *">
+          <TextInput style={styles.input} value={nom} onChangeText={setNom}
+            placeholder="Ex: Paracétamol 500mg" autoCapitalize="words" />
+        </Field>
+
+        <Field label="Description">
+          <TextInput style={[styles.input, { height: 76, textAlignVertical: 'top' }]}
+            value={description} onChangeText={setDescription}
+            placeholder="Description optionnelle" multiline />
+        </Field>
+
+        <Field label="Catégorie">
+          <View style={styles.chips}>
+            {CATEGORIES.map(cat => (
+              <TouchableOpacity key={cat}
+                style={[styles.chip, categorie === cat && styles.chipActive]}
+                onPress={() => setCategorie(categorie === cat ? '' : cat)}>
+                <Text style={[styles.chipText, categorie === cat && styles.chipTextActive]}>{cat}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </Field>
+
+        {/* Prix */}
+        <Text style={styles.section}>Prix ({devise.symbole})</Text>
+        <View style={styles.row}>
+          <View style={{ flex: 1, marginRight: 8 }}>
+            <Field label={`Prix vente / boîte * (${devise.symbole})`}>
+              <TextInput style={styles.input} value={prixVente} onChangeText={setPrixVente}
+                placeholder="0" keyboardType="decimal-pad" />
+            </Field>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field label={`Prix gros (${devise.symbole})`}>
+              <TextInput style={styles.input} value={prixGros} onChangeText={setPrixGros}
+                placeholder="0" keyboardType="decimal-pad" />
+            </Field>
+          </View>
+        </View>
+
+        {pv > 0 && (
+          <View style={styles.previewBox}>
+            <Text style={styles.previewTitle}>
+              <Ionicons name="calculator-outline" size={13} color={COLORS.primary} />
+              {' '}Prix calculés automatiquement
+            </Text>
+            <View style={styles.previewRow}>
+              {[
+                { label: '1 Boîte', val: pv, note: 'prix saisi' },
+                { label: '1 Blister', val: prixBlister, note: `÷ ${qpb}` },
+                { label: '1 Pièce', val: prixPiece, note: `÷ ${qpb} ÷ ${ppb}` },
+              ].map(p => (
+                <View key={p.label} style={styles.previewItem}>
+                  <Text style={styles.previewLabel}>{p.label}</Text>
+                  <Text style={styles.previewVal}>
+                    {p.val.toLocaleString('fr-FR')} {devise.symbole}
+                  </Text>
+                  <Text style={styles.previewNote}>{p.note}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {/* Conditionnement & Stock */}
+        <Text style={styles.section}>Conditionnement & Stock</Text>
+
+        <View style={styles.schemaBox}>
+          <Text style={styles.schemaText}>
+            {'1 Boîte  →  '}
+            <Text style={styles.schemaBold}>{qpb} blister{qpb > 1 ? 's' : ''}</Text>
+            {'  →  '}
+            <Text style={styles.schemaBold}>{ppb} pièce{ppb > 1 ? 's' : ''}/blister</Text>
+            {'  =  '}
+            <Text style={[styles.schemaBold, { color: COLORS.primary }]}>
+              {qpb * ppb} pièces/boîte
+            </Text>
+          </Text>
+        </View>
+
+        <View style={styles.row3}>
+          <View style={{ flex: 1, marginRight: 6 }}>
+            <Field label="Blisters / boîte">
+              <TextInput style={styles.input} value={qtParBoite} onChangeText={setQtParBoite}
+                placeholder="1" keyboardType="number-pad" />
+            </Field>
+          </View>
+          <View style={{ flex: 1, marginRight: 6 }}>
+            <Field label="Pièces / blister">
+              <TextInput style={styles.input} value={piecesParBlister}
+                onChangeText={setPiecesParBlister} placeholder="1" keyboardType="number-pad" />
+            </Field>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field label="Stock (boîtes)">
+              <TextInput style={styles.input} value={stockBoite} onChangeText={setStockBoite}
+                placeholder="0" keyboardType="number-pad" />
+            </Field>
+          </View>
+        </View>
+
+        {sb > 0 && (
+          <View style={[styles.previewBox, { backgroundColor: '#f0fdf4', borderColor: '#bbf7d0' }]}>
+            <Text style={[styles.previewTitle, { color: '#16a34a' }]}>
+              <Ionicons name="layers-outline" size={13} color="#16a34a" />
+              {' '}Stock calculé
+            </Text>
+            <View style={styles.previewRow}>
+              {[
+                { label: 'Boîtes', val: `${sb}`, note: 'saisi' },
+                { label: 'Blisters', val: `${totalBlisters}`, note: `${sb}×${qpb}` },
+                { label: 'Pièces', val: `${totalPieces}`, note: `${sb}×${qpb}×${ppb}` },
+              ].map(p => (
+                <View key={p.label} style={[styles.previewItem, { backgroundColor: '#fff' }]}>
+                  <Text style={styles.previewLabel}>{p.label}</Text>
+                  <Text style={[styles.previewVal, { color: '#16a34a' }]}>{p.val}</Text>
+                  <Text style={styles.previewNote}>{p.note}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
+        <Field label="Seuil d'alerte (pièces)">
+          <TextInput style={styles.input} value={seuilAlerte} onChangeText={setSeuilAlerte}
+            placeholder="5" keyboardType="number-pad" />
+          <Text style={styles.hint}>
+            Alerte déclenchée quand le stock total en pièces passe sous ce seuil.
+          </Text>
+        </Field>
+
+        {/* Date d'expiration */}
+        <Text style={styles.section}>Date d'expiration</Text>
+        <Field label="Date d'expiration (optionnelle)">
+          <TouchableOpacity
+            style={styles.dateBtn}
+            onPress={() => { setTempDate(dateExp || new Date()); setShowDatePicker(true); }}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="calendar-outline" size={20}
+              color={dateExp ? COLORS.primary : COLORS.gray} />
+            <Text style={[styles.dateBtnText, !dateExp && { color: COLORS.gray }]}>
+              {dateExp
+                ? formatDateAffichage(dateExp)
+                : 'Aucune date sélectionnée'}
+            </Text>
+            {dateExp && (
+              <TouchableOpacity
+                onPress={(e) => { e.stopPropagation(); setDateExp(null); }}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons name="close-circle" size={18} color={COLORS.gray} />
+              </TouchableOpacity>
+            )}
+          </TouchableOpacity>
+        </Field>
+
+        {showDatePicker && Platform.OS === 'android' && (
+          <DateTimePicker value={tempDate} mode="date" display="default"
+            onChange={onDateChange} minimumDate={new Date()} />
+        )}
+
+        {Platform.OS === 'ios' && (
+          <Modal visible={showDatePicker} transparent animationType="slide">
+            <View style={styles.dateModalOverlay}>
+              <View style={styles.dateModalCard}>
+                <View style={styles.dateModalHeader}>
+                  <TouchableOpacity onPress={() => setShowDatePicker(false)}>
+                    <Text style={styles.dateModalCancel}>Annuler</Text>
+                  </TouchableOpacity>
+                  <Text style={styles.dateModalTitle}>Date d'expiration</Text>
+                  <TouchableOpacity onPress={() => { setDateExp(tempDate); setShowDatePicker(false); }}>
+                    <Text style={styles.dateModalConfirm}>Confirmer</Text>
+                  </TouchableOpacity>
+                </View>
+                <DateTimePicker value={tempDate} mode="date" display="spinner"
+                  onChange={onDateChange} minimumDate={new Date()}
+                  locale="fr-FR" style={{ height: 200 }} />
+              </View>
+            </View>
+          </Modal>
+        )}
+
+        <View style={{ height: 50 }} />
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      {children}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  title: { fontSize: 17, fontWeight: '700', color: COLORS.secondary, flex: 1, marginLeft: 12 },
+  saveBtn: { backgroundColor: COLORS.primary, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 10 },
+  saveBtnText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  body: { padding: 16 },
+  section: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.gray,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    marginTop: 20,
+    marginBottom: 10,
+  },
+  field: { marginBottom: 12 },
+  fieldLabel: { fontSize: 13, fontWeight: '600', color: COLORS.secondary, marginBottom: 6 },
+  input: {
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    fontSize: 15,
+    color: COLORS.secondary,
+    backgroundColor: '#fff',
+  },
+  hint: { fontSize: 11, color: COLORS.gray, marginTop: 5, paddingHorizontal: 2 },
+  row: { flexDirection: 'row' },
+  row3: { flexDirection: 'row' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    backgroundColor: '#fff',
+  },
+  chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  chipText: { fontSize: 13, color: COLORS.gray },
+  chipTextActive: { color: '#fff', fontWeight: '600' },
+  previewBox: {
+    backgroundColor: COLORS.primaryLight,
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#c8f0e0',
+  },
+  previewTitle: { fontSize: 12, fontWeight: '700', color: COLORS.primary, marginBottom: 10 },
+  previewRow: { flexDirection: 'row', gap: 8 },
+  previewItem: { flex: 1, backgroundColor: '#fff', borderRadius: 8, padding: 10, alignItems: 'center' },
+  previewLabel: { fontSize: 11, color: COLORS.gray, marginBottom: 4 },
+  previewVal: { fontSize: 13, fontWeight: '700', color: COLORS.primary },
+  previewNote: { fontSize: 9, color: COLORS.gray, marginTop: 2 },
+  schemaBox: {
+    backgroundColor: '#f8fafc',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  schemaText: { fontSize: 12, color: COLORS.gray, textAlign: 'center' },
+  schemaBold: { fontWeight: '700', color: COLORS.secondary },
+  dateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+    backgroundColor: '#fff',
+  },
+  dateBtnText: { flex: 1, fontSize: 15, color: COLORS.secondary },
+  dateModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  dateModalCard: {
+    backgroundColor: '#fff',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingBottom: 30,
+  },
+  dateModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  dateModalTitle: { fontSize: 16, fontWeight: '700', color: COLORS.secondary },
+  dateModalCancel: { fontSize: 15, color: COLORS.gray },
+  dateModalConfirm: { fontSize: 15, color: COLORS.primary, fontWeight: '700' },
+  imageSection: { marginBottom: 20 },
+  imagePreview: { position: 'relative', marginBottom: 12, borderRadius: 12, overflow: 'hidden', backgroundColor: '#f1f5f9' },
+  image: { width: '100%', height: 180, borderRadius: 12 },
+  deleteImageBtn: { position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.6)', padding: 8, borderRadius: 20 },
+  noImage: {
+    backgroundColor: '#f8fafc',
+    height: 180,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 12,
+  },
+  noImageText: { marginTop: 8, fontSize: 13, color: COLORS.gray },
+  uploadBtn: {
+    backgroundColor: COLORS.primary,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 10,
+  },
+  uploadBtnText: { color: '#fff', fontWeight: '600', fontSize: 14 },
+});
+========== app/(app)/ventes/[id].tsx ==========
+
+import React, { useState, useEffect } from 'react';
+import {
+  View, Text, StyleSheet, ScrollView, TouchableOpacity,
+  ActivityIndicator, Alert, Modal, TextInput,
+} from 'react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { venteService }   from '../../../src/services/venteService';
+import { factureService } from '../../../src/services/factureService';
+import { Vente, DetailVente, Paiement } from '../../../src/types';
+import { formatDateTime } from '../../../src/utils/formatters';
+import { StatutBadge }    from '../../../src/components/shared/StatutBadge';
+import { COLORS }         from '../../../src/constants/colors';
+import { useAuth }        from '../../../src/context/AuthContext';
+import { ROLES }          from '../../../src/constants/roles';
+import { parseId }        from '../../../src/utils/parseId';
+import { useDevise }      from '../../../src/context/DeviseContext';
+import { usePrintTicket } from '../../../src/hooks/usePrintTicket';   // ← NOUVEAU
+
+export default function VenteDetailScreen() {
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const numericId  = parseId(id);
+  const { user }   = useAuth();
+  const { format } = useDevise();
+  const { printing, printFromVente } = usePrintTicket();   // ← NOUVEAU
+
+  const [vente,    setVente]    = useState<Vente | null>(null);
+  const [details,  setDetails]  = useState<DetailVente[]>([]);
+  const [paiements,setPaiements]= useState<Paiement[]>([]);
+  const [loading,  setLoading]  = useState(true);
+
+  const [showPaiModal,       setShowPaiModal]       = useState(false);
+  const [montant,            setMontant]            = useState('');
+  const [moyen,              setMoyen]              = useState('espèces');
+  const [paying,             setPaying]             = useState(false);
+  const [generatingFacture,  setGeneratingFacture]  = useState(false);
+
+  const load = async () => {
+    try {
+      const res = await venteService.getVente(numericId!);
+      setVente(res.data.vente);
+      setDetails(res.data.details   || []);
+      setPaiements(res.data.paiements || []);
+    } catch {
+      Alert.alert('Erreur', 'Vente introuvable');
+      router.back();
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!numericId) { router.back(); return; }
+    load();
+  }, [numericId]);
+
+  const handleValider = async () => {
+    Alert.alert('Confirmer', 'Valider cette vente et déduire le stock ?', [
+      { text: 'Annuler', style: 'cancel' },
+      {
+        text: 'Valider', onPress: async () => {
+          try {
+            await venteService.validerCommande(numericId!);
+            load();
+          } catch (e: any) {
+            Alert.alert('Erreur', e.response?.data?.detail || 'Erreur');
+          }
+        },
+      },
+    ]);
+  };
+
+  const handlePayer = async () => {
+    if (!montant || parseFloat(montant) <= 0) { Alert.alert('Erreur', 'Montant invalide'); return; }
+    setPaying(true);
+    try {
+      await venteService.payerVente(numericId!, { montant: parseFloat(montant), moyen });
+      setShowPaiModal(false);
+      setMontant('');
+      load();
+    } catch (e: any) {
+      Alert.alert('Erreur', e.response?.data?.detail || 'Erreur');
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  const handleAnnuler = async () => {
+    if (!vente) return;
+    const lignesSummary = details.map(d =>
+      `• ${d.produit_nom || `Produit #${d.id_produit}`} : ${d.quantite} pcs restituées`,
+    ).join('\n');
+    Alert.alert(
+      'Annuler la vente ?',
+      `Cette action est irréversible.\n\n✅ Le stock sera automatiquement restitué :\n${lignesSummary}\n\n⚠️  Les paiements encaissés devront être remboursés manuellement.`,
+      [
+        { text: 'Non', style: 'cancel' },
+        {
+          text: 'Oui, annuler',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const res = await venteService.annulerVente(numericId!);
+              const updates = res.data?.stock_updates || [];
+              const detail  = updates.length > 0
+                ? '\n\nStock restitué :\n' + updates.map((u: any) => `• ${u.produit} : +${u.pieces_restituees} pcs`).join('\n')
+                : '';
+              Alert.alert('Vente annulée', `Le stock a été restitué.${detail}`);
+              load();
+            } catch (e: any) {
+              Alert.alert('Erreur', e.response?.data?.detail || 'Erreur');
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const handleGenererFacture = async () => {
+    if (!vente) return;
+    setGeneratingFacture(true);
+    try {
+      await factureService.createFacture({
+        id_vente:       vente.id,
+        id_client:      vente.id_client,
+        type_facture:   'vente',
+        taux_tva:       0,
+        montant_remise: 0,
+      });
+      Alert.alert('Facture générée !', 'Consultez le module Factures pour la télécharger.', [
+        { text: 'Voir les factures', onPress: () => router.push('/(app)/factures') },
+        { text: 'Fermer' },
+      ]);
+    } catch (e: any) {
+      Alert.alert('Erreur', e.response?.data?.detail || 'Erreur génération facture');
+    } finally {
+      setGeneratingFacture(false);
+    }
+  };
+
+  const MOYENS = ['espèces', 'carte bancaire', 'mobile money', 'virement', 'chèque'];
+
+  const canPay      = user?.role && [ROLES.CAISSIER, ROLES.PROPRIETAIRE, ROLES.ADMIN, ROLES.VENDEUR].includes(user.role as any);
+  const canValidate = user?.role && [ROLES.PROPRIETAIRE, ROLES.ADMIN, ROLES.VENDEUR].includes(user.role as any);
+  const canAnnuler  = user?.role && [ROLES.PROPRIETAIRE, ROLES.ADMIN].includes(user.role as any);
+
+  if (loading || !vente) {
+    return <View style={vd.centered}><ActivityIndicator size="large" color={COLORS.primary} /></View>;
+  }
+
+  return (
+    <View style={{ flex: 1, backgroundColor: COLORS.background }}>
+      {/* Header */}
+      <View style={vd.header}>
+        <TouchableOpacity onPress={router.back}>
+          <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
+        </TouchableOpacity>
+        <View style={vd.headerCenter}>
+          <Text style={vd.code}>{vente.code}</Text>
+          <StatutBadge statut={vente.statut} />
+        </View>
+        <View style={{ width: 24 }} />
+      </View>
+
+      <ScrollView contentContainerStyle={vd.body}>
+        {/* Résumé financier */}
+        <View style={vd.finCard}>
+          <View style={vd.finRow}>
+            <Text style={vd.finLabel}>Total</Text>
+            <Text style={vd.finTotal}>{format(vente.total)}</Text>
+          </View>
+          <View style={vd.divider} />
+          <View style={vd.finRow}>
+            <Text style={vd.finLabel}>Payé</Text>
+            <Text style={[vd.finVal, { color: COLORS.primary }]}>{format(vente.montant_paye)}</Text>
+          </View>
+          <View style={vd.finRow}>
+            <Text style={vd.finLabel}>Reste à payer</Text>
+            <Text style={[vd.finVal, { color: vente.reste_a_payer > 0 ? COLORS.danger : COLORS.primary }]}>
+              {format(vente.reste_a_payer)}
+            </Text>
+          </View>
+        </View>
+
+        {/* Alerte annulation stock */}
+        {vente.statut === 'annulee' && (
+          <View style={vd.annuléeBanner}>
+            <Ionicons name="checkmark-circle" size={18} color={COLORS.primary} />
+            <Text style={vd.annuléeText}>Stock restitué automatiquement lors de l'annulation.</Text>
+          </View>
+        )}
+
+        {/* Infos client & date */}
+        <View style={vd.infoCard}>
+          <View style={vd.infoRow}>
+            <Ionicons name="person-outline" size={16} color={COLORS.gray} />
+            <Text style={vd.infoText}>{vente.client_nom || 'Client anonyme'}</Text>
+          </View>
+          <View style={vd.infoRow}>
+            <Ionicons name="calendar-outline" size={16} color={COLORS.gray} />
+            <Text style={vd.infoText}>{formatDateTime(vente.date_vente)}</Text>
+          </View>
+          {vente.moyen_paiement && (
+            <View style={vd.infoRow}>
+              <Ionicons name="card-outline" size={16} color={COLORS.gray} />
+              <Text style={vd.infoText}>{vente.moyen_paiement}</Text>
+            </View>
+          )}
+        </View>
+
+        {/* Articles */}
+        <Text style={vd.sectionTitle}>Articles ({details.length})</Text>
+        <View style={vd.detailsCard}>
+          {details.map((d, i) => (
+            <View key={d.id} style={[vd.detailRow, i < details.length - 1 && vd.detailBorder]}>
+              <View style={vd.detailLeft}>
+                <Text style={vd.detailNom}>{d.produit_nom || `Produit #${d.id_produit}`}</Text>
+                <Text style={vd.detailQty}>{d.quantite} pcs × {format(d.prix_unitaire)}</Text>
+              </View>
+              <Text style={vd.detailTotal}>{format(d.total_ligne)}</Text>
+            </View>
+          ))}
+        </View>
+
+        {/* Paiements */}
+        {paiements.length > 0 && (
+          <>
+            <Text style={vd.sectionTitle}>Paiements ({paiements.length})</Text>
+            <View style={vd.detailsCard}>
+              {paiements.map((p, i) => (
+                <View key={p.id} style={[vd.detailRow, i < paiements.length - 1 && vd.detailBorder]}>
+                  <View style={vd.detailLeft}>
+                    <Text style={vd.detailNom}>{p.moyen}</Text>
+                    <Text style={vd.detailQty}>{formatDateTime(p.date_paiement)}</Text>
+                  </View>
+                  <Text style={[vd.detailTotal, { color: COLORS.primary }]}>{format(p.montant)}</Text>
+                </View>
+              ))}
+            </View>
+          </>
+        )}
+
+        {/* Actions */}
+        {vente.statut !== 'annulee' && (
+          <>
+            <Text style={vd.sectionTitle}>Actions</Text>
+            <View style={vd.actionsGrid}>
+              {vente.statut === 'brouillon' && canValidate && (
+                <TouchableOpacity style={[vd.actionBtn, { backgroundColor: COLORS.primary }]} onPress={handleValider}>
+                  <Ionicons name="checkmark-circle-outline" size={20} color="#fff" />
+                  <Text style={[vd.actionBtnText, { color: '#fff' }]}>Valider la vente</Text>
+                </TouchableOpacity>
+              )}
+
+              {vente.statut === 'confirmee' && vente.reste_a_payer > 0 && canPay && (
+                <TouchableOpacity style={[vd.actionBtn, { backgroundColor: COLORS.info }]} onPress={() => setShowPaiModal(true)}>
+                  <Ionicons name="cash-outline" size={20} color="#fff" />
+                  <Text style={[vd.actionBtnText, { color: '#fff' }]}>Enregistrer paiement</Text>
+                </TouchableOpacity>
+              )}
+
+              {vente.statut === 'payee' && (
+                <>
+                  <TouchableOpacity
+                    style={[vd.actionBtn, { borderWidth: 1, borderColor: COLORS.primary }]}
+                    onPress={handleGenererFacture}
+                    disabled={generatingFacture}
+                  >
+                    {generatingFacture
+                      ? <ActivityIndicator color={COLORS.primary} size="small" />
+                      : <Ionicons name="receipt-outline" size={20} color={COLORS.primary} />
+                    }
+                    <Text style={[vd.actionBtnText, { color: COLORS.primary }]}>Générer facture</Text>
+                  </TouchableOpacity>
+
+                  {/* NOUVEAU : Impression directe du ticket */}
+                  <TouchableOpacity
+                    style={[vd.actionBtn, { borderWidth: 1, borderColor: COLORS.primary }]}
+                    onPress={() => printFromVente(vente.id)}
+                    disabled={printing}
+                  >
+                    {printing
+                      ? <ActivityIndicator color={COLORS.primary} size="small" />
+                      : <Ionicons name="print-outline" size={20} color={COLORS.primary} />
+                    }
+                    <Text style={[vd.actionBtnText, { color: COLORS.primary }]}>Imprimer ticket</Text>
+                  </TouchableOpacity>
+                </>
+              )}
+
+              {['confirmee', 'payee'].includes(vente.statut) && canAnnuler && (
+                <TouchableOpacity
+                  style={[vd.actionBtn, { borderWidth: 1, borderColor: COLORS.danger }]}
+                  onPress={handleAnnuler}
+                >
+                  <Ionicons name="close-circle-outline" size={20} color={COLORS.danger} />
+                  <Text style={[vd.actionBtnText, { color: COLORS.danger }]}>Annuler la vente</Text>
+                </TouchableOpacity>
+              )}
+
+              {vente.statut === 'brouillon' && (
+                <View style={vd.infoBanner}>
+                  <Ionicons name="information-circle-outline" size={16} color={COLORS.info} />
+                  <Text style={vd.infoText2}>Brouillon — aucun stock déduit. Supprimez ou validez.</Text>
+                </View>
+              )}
+            </View>
+          </>
+        )}
+      </ScrollView>
+
+      {/* Modal paiement */}
+      <Modal visible={showPaiModal} animationType="slide" transparent>
+        <View style={vd.modalOverlay}>
+          <View style={vd.modalContent}>
+            <Text style={vd.modalTitle}>Enregistrer un paiement</Text>
+            <Text style={vd.modalSubtitle}>
+              Reste à payer :{' '}
+              <Text style={{ color: COLORS.danger, fontWeight: '700' }}>
+                {format(vente.reste_a_payer)}
+              </Text>
+            </Text>
+
+            <TextInput
+              style={vd.modalInput}
+              placeholder="Montant"
+              value={montant}
+              onChangeText={setMontant}
+              keyboardType="decimal-pad"
+              autoFocus
+            />
+
+            <Text style={vd.moyenLabel}>Moyen de paiement</Text>
+            <View style={vd.moyensList}>
+              {MOYENS.map(m => (
+                <TouchableOpacity
+                  key={m}
+                  style={[vd.moyenChip, moyen === m && vd.moyenChipActive]}
+                  onPress={() => setMoyen(m)}
+                >
+                  <Text style={[vd.moyenChipText, moyen === m && { color: '#fff' }]}>{m}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <View style={vd.modalBtns}>
+              <TouchableOpacity style={vd.cancelBtn} onPress={() => setShowPaiModal(false)}>
+                <Text style={{ color: COLORS.gray, fontSize: 15 }}>Annuler</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={vd.payBtn} onPress={handlePayer} disabled={paying}>
+                {paying
+                  ? <ActivityIndicator color="#fff" size="small" />
+                  : <Text style={{ color: '#fff', fontSize: 15, fontWeight: '600' }}>Confirmer</Text>
+                }
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const vd = StyleSheet.create({
+  centered:     { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  header:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 55, paddingBottom: 14, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  headerCenter: { alignItems: 'center', gap: 4 },
+  code:         { fontSize: 16, fontWeight: '700', color: COLORS.secondary },
+  body:         { padding: 16 },
+  finCard:      { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 12, elevation: 2, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
+  finRow:       { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6 },
+  finLabel:     { fontSize: 14, color: COLORS.gray },
+  finTotal:     { fontSize: 24, fontWeight: 'bold', color: COLORS.secondary },
+  finVal:       { fontSize: 16, fontWeight: '700' },
+  divider:      { height: 1, backgroundColor: COLORS.grayLight, marginVertical: 4 },
+  annuléeBanner:{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLORS.primaryLight, borderRadius: 8, padding: 10, marginBottom: 10 },
+  annuléeText:  { flex: 1, fontSize: 13, color: COLORS.secondary },
+  infoCard:     { backgroundColor: '#fff', borderRadius: 10, padding: 14, marginBottom: 12, elevation: 1 },
+  infoRow:      { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
+  infoText:     { fontSize: 14, color: COLORS.secondary },
+  sectionTitle: { fontSize: 12, fontWeight: '700', color: COLORS.gray, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 8, marginTop: 4 },
+  detailsCard:  { backgroundColor: '#fff', borderRadius: 10, overflow: 'hidden', marginBottom: 12, elevation: 1 },
+  detailRow:    { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 12 },
+  detailBorder: { borderBottomWidth: 1, borderBottomColor: COLORS.grayLight },
+  detailLeft:   { flex: 1 },
+  detailNom:    { fontSize: 14, fontWeight: '500', color: COLORS.secondary },
+  detailQty:    { fontSize: 12, color: COLORS.gray, marginTop: 2 },
+  detailTotal:  { fontSize: 14, fontWeight: '700', color: COLORS.secondary },
+  actionsGrid:  { gap: 10, marginBottom: 30 },
+  actionBtn:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', padding: 14, borderRadius: 10, gap: 8, backgroundColor: '#fff' },
+  actionBtnText:{ fontSize: 15, fontWeight: '600' },
+  infoBanner:   { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#ebf5fb', borderRadius: 8, padding: 10 },
+  infoText2:    { flex: 1, fontSize: 13, color: COLORS.info },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  modalContent: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 24, paddingBottom: 40 },
+  modalTitle:   { fontSize: 18, fontWeight: 'bold', color: COLORS.secondary, marginBottom: 4 },
+  modalSubtitle:{ fontSize: 14, color: COLORS.gray, marginBottom: 16 },
+  modalInput:   { borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, padding: 12, fontSize: 20, fontWeight: '600', color: COLORS.secondary, marginBottom: 16, textAlign: 'center' },
+  moyenLabel:   { fontSize: 13, color: COLORS.gray, marginBottom: 8 },
+  moyensList:   { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 20 },
+  moyenChip:    { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, borderWidth: 1, borderColor: COLORS.border },
+  moyenChipActive:{ backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  moyenChipText:{ fontSize: 13, color: COLORS.gray },
+  modalBtns:    { flexDirection: 'row', gap: 10 },
+  cancelBtn:    { flex: 1, padding: 14, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center' },
+  payBtn:       { flex: 1, padding: 14, borderRadius: 10, backgroundColor: COLORS.primary, alignItems: 'center' },
+});
+========== app/(app)/ventes/ajouter.tsx ==========
+
+// app/(app)/ventes/ajouter.tsx — Pharmy-C v4.3
+// ============================================================
+// AMÉLIORATIONS :
+//   - Multi-unités par produit : ex. 1 boîte + 2 plaquettes + 5 pièces
+//     du même paracétamol → une ligne par combinaison dans le panier
+//   - Devise réelle via useDevise()
+//   - Confirmation si client anonyme avant de soumettre
+//   - UX améliorée : stepper +/- sur chaque unité directement
+//   - NOUVEAU : choix du type de prix (détail / gros) par produit
+// ============================================================
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  View, Text, StyleSheet, FlatList, TouchableOpacity,
+  TextInput, Alert, ActivityIndicator, Modal,
+  ScrollView, KeyboardAvoidingView, Platform,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { produitService } from '../../../src/services/produitService';
+import { venteService }   from '../../../src/services/venteService';
+import { clientService }  from '../../../src/services/clientService';
+import { Produit, Client } from '../../../src/types';
+import { SearchBar }  from '../../../src/components/shared/SearchBar';
+import { EmptyState } from '../../../src/components/shared/EmptyState';
+import { COLORS }     from '../../../src/constants/colors';
+import { useDevise }  from '../../../src/context/DeviseContext';
+//import { useBackNavigation } from '../../../src/hooks/useBackNavigation';
+
+// ─── Types ───────────────────────────────────────────────────
+type Unite = 'boite' | 'plaquette' | 'piece';
+
+/**
+ * Une ligne dans le panier = un produit + une unité + un type de prix.
+ * Le même produit peut avoir 3 lignes (boite, plaquette, piece).
+ */
+interface CartLine {
+  produit:       Produit;
+  unite:         Unite;
+  quantite:      number;
+  prix_unitaire: number;
+  type_prix:     'retail' | 'wholesale';
+}
+
+const UNITE_LABELS: Record<Unite, string> = {
+  boite:     'Boîte',
+  plaquette: 'Plaquette',
+  piece:     'Pièce',
+};
+
+// ─── Helpers prix & stock ────────────────────────────────────
+function getPrixUnite(p: Produit, u: Unite, type: 'retail' | 'wholesale'): number {
+  const base = type === 'wholesale' && p.prix_gros ? Number(p.prix_gros) : Number(p.prix_vente);
+  const qpb = p.quantite_par_boite || 1;
+  const ppp = p.pieces_par_plaquette || 1;
+  if (u === 'boite')     return base;
+  if (u === 'plaquette') return base / qpb;
+  return base / qpb / ppp;
+}
+
+function getStockMax(p: Produit, u: Unite): number {
+  const ppp = p.pieces_par_plaquette || 1;
+  if (u === 'boite')     return p.stock_boite || 0;
+  if (u === 'plaquette') return Math.floor((p.stock_total_piece || 0) / ppp);
+  return p.stock_total_piece || 0;
+}
+
+function cartKey(produitId: number, unite: Unite): string {
+  return `${produitId}-${unite}`;
+}
+
+// ─────────────────────────────────────────────────────────────
+export default function AjouterVenteScreen() {
+  const router = useRouter();
+  //const { goBack } = useBackNavigation('/(app)/ventes');
+  const { format }  = useDevise();
+
+  const [produits,  setProduits]  = useState<Produit[]>([]);
+  const [clients,   setClients]   = useState<Client[]>([]);
+  const [loading,   setLoading]   = useState(true);
+  const [saving,    setSaving]    = useState(false);
+
+  // Panier : Map de cartKey → CartLine
+  const [cart, setCart] = useState<Map<string, CartLine>>(new Map());
+
+  const [search,   setSearch]   = useState('');
+  const [filtered, setFiltered] = useState<Produit[]>([]);
+
+  const [selectedClient, setSelectedClient] = useState<Client | null>(null);
+
+  // ── Modal unité ──────────────────────────────────────────
+  const [showUniteModal,   setShowUniteModal]   = useState(false);
+  const [produitEnCours,   setProduitEnCours]   = useState<Produit | null>(null);
+  // quantités saisies dans le modal, une par unité
+  const [qteBoite,     setQteBoite]     = useState('0');
+  const [qtePlaquette, setQtePlaquette] = useState('0');
+  const [qtePiece,     setQtePiece]     = useState('0');
+  // type de prix pour ce produit (détail ou gros)
+  const [prixType,     setPrixType]     = useState<'retail' | 'wholesale'>('retail');
+
+  // ── Modal client ─────────────────────────────────────────
+  const [showClientModal,  setShowClientModal]  = useState(false);
+  const [clientSearch,     setClientSearch]     = useState('');
+  const [clientsFiltered,  setClientsFiltered]  = useState<Client[]>([]);
+  const [clientTab,        setClientTab]        = useState<'search' | 'create'>('search');
+  const [newClientNom,     setNewClientNom]     = useState('');
+  const [newClientTel,     setNewClientTel]     = useState('');
+  const [newClientEmail,   setNewClientEmail]   = useState('');
+  const [creatingClient,   setCreatingClient]   = useState(false);
+
+  // ─── Chargement initial ──────────────────────────────────
+  useEffect(() => {
+    Promise.all([produitService.getProduits(), clientService.getClients()])
+      .then(([pRes, cRes]) => {
+        setProduits(pRes.data);
+        setFiltered(pRes.data);
+        setClients(cRes.data);
+        setClientsFiltered(cRes.data);
+      })
+      .catch(() => Alert.alert('Erreur', 'Impossible de charger les données'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    const q = search.toLowerCase();
+    setFiltered(q
+      ? produits.filter(p =>
+          p.nom.toLowerCase().includes(q) ||
+          p.code.toLowerCase().includes(q) ||
+          (p.categorie || '').toLowerCase().includes(q))
+      : produits,
+    );
+  }, [search, produits]);
+
+  useEffect(() => {
+    const q = clientSearch.toLowerCase();
+    setClientsFiltered(q
+      ? clients.filter(c =>
+          c.nom.toLowerCase().includes(q) ||
+          (c.telephone || '').includes(q))
+      : clients,
+    );
+  }, [clientSearch, clients]);
+
+  // ─── Ouvrir le modal multi-unités pour un produit ────────
+  const handleOpenUniteModal = (produit: Produit) => {
+    if ((produit.stock_total_piece || 0) <= 0) return;
+    setProduitEnCours(produit);
+    // Pré-remplir les quantités déjà dans le panier
+    setQteBoite(     String(cart.get(cartKey(produit.id, 'boite'))?.quantite     || 0));
+    setQtePlaquette( String(cart.get(cartKey(produit.id, 'plaquette'))?.quantite || 0));
+    setQtePiece(     String(cart.get(cartKey(produit.id, 'piece'))?.quantite     || 0));
+    // Réinitialiser le type de prix (par défaut détail)
+    setPrixType('retail');
+    setShowUniteModal(true);
+  };
+
+  // ─── Confirmer les quantités multi-unités ────────────────
+  const handleConfirmerAjout = () => {
+    if (!produitEnCours) return;
+
+    const nb = {
+      boite:     parseInt(qteBoite || '0') || 0,
+      plaquette: parseInt(qtePlaquette || '0') || 0,
+      piece:     parseInt(qtePiece || '0') || 0
+    };
+
+    // Vérification : au moins une unité > 0
+    if (nb.boite + nb.plaquette + nb.piece === 0) {
+      Alert.alert('Erreur', 'Saisissez au moins une quantité supérieure à 0');
+      return;
+    }
+
+    // Vérification stock pour chaque unité
+    const units: Unite[] = ['boite', 'plaquette', 'piece'];
+    for (const u of units) {
+      if (nb[u] > 0) {
+        const max = getStockMax(produitEnCours, u);
+        if (nb[u] > max) {
+          Alert.alert('Stock insuffisant', `Stock disponible : ${max} ${UNITE_LABELS[u].toLowerCase()}(s)`);
+          return;
+        }
+      }
+    }
+
+    // Vérifier si le produit a un prix de gros quand le type est "wholesale"
+    if (prixType === 'wholesale' && !produitEnCours.prix_gros) {
+      Alert.alert('Prix de gros non défini', `Le produit "${produitEnCours.nom}" n'a pas de prix de gros défini.`);
+      return;
+    }
+
+    // Mise à jour du panier
+    const newCart = new Map(cart);
+    for (const u of units) {
+      const key = cartKey(produitEnCours.id, u);
+      if (nb[u] > 0) {
+        newCart.set(key, {
+          produit:       produitEnCours,
+          unite:         u,
+          quantite:      nb[u],
+          prix_unitaire: getPrixUnite(produitEnCours, u, prixType),
+          type_prix:     prixType,
+        });
+      } else {
+        newCart.delete(key);
+      }
+    }
+    setCart(newCart);
+    setShowUniteModal(false);
+  };
+
+  // ─── Supprimer une ligne du panier ───────────────────────
+  const removeCartLine = (key: string) => {
+    const newCart = new Map(cart);
+    newCart.delete(key);
+    setCart(newCart);
+  };
+
+  // ─── Stepper +/- direct sur une ligne panier ─────────────
+  const updateCartLineQty = (key: string, delta: number) => {
+    const line = cart.get(key);
+    if (!line) return;
+    const newQty = line.quantite + delta;
+    if (newQty <= 0) {
+      removeCartLine(key);
+    } else {
+      const max = getStockMax(line.produit, line.unite);
+      if (newQty > max) return;
+      const newCart = new Map(cart);
+      newCart.set(key, { ...line, quantite: newQty });
+      setCart(newCart);
+    }
+  };
+
+  // ─── Créer client rapide ─────────────────────────────────
+  const handleCreerClient = async () => {
+    if (!newClientNom.trim()) { Alert.alert('Erreur', 'Le nom du client est requis'); return; }
+    setCreatingClient(true);
+    try {
+      const res = await clientService.createClient({
+        nom:       newClientNom.trim(),
+        telephone: newClientTel.trim()  || undefined,
+        email:     newClientEmail.trim() || undefined,
+      });
+      const nouveau: Client = res.data;
+      setClients(prev => [...prev, nouveau]);
+      setSelectedClient(nouveau);
+      setShowClientModal(false);
+      setNewClientNom(''); setNewClientTel(''); setNewClientEmail('');
+      setClientTab('search');
+    } catch (e: any) {
+      Alert.alert('Erreur', e.response?.data?.detail || 'Erreur création client');
+    } finally {
+      setCreatingClient(false);
+    }
+  };
+
+  // ─── Soumission ──────────────────────────────────────────
+  const cartLines = Array.from(cart.values());
+  const total     = cartLines.reduce((s, l) => s + l.quantite * l.prix_unitaire, 0);
+
+  const handleSubmit = async () => {
+    if (cartLines.length === 0) { Alert.alert('Panier vide', 'Ajoutez au moins un produit'); return; }
+
+    // Confirmation si client anonyme
+    if (!selectedClient) {
+      Alert.alert(
+        'Vente sans client',
+        'Vous allez enregistrer cette vente sans associer de client. Continuer ?',
+        [
+          { text: 'Annuler', style: 'cancel' },
+          { text: 'Continuer', onPress: () => _soumettre() },
+        ],
+      );
+      return;
+    }
+    _soumettre();
+  };
+
+  const _soumettre = async () => {
+    setSaving(true);
+    try {
+      // Regrouper par produit : un item par produit avec les 3 unités et le type de prix
+      const byProduit = new Map<number, {
+        boite: number; plaquette: number; piece: number;
+        type_prix: 'retail' | 'wholesale';
+      }>();
+      for (const line of cartLines) {
+        const existing = byProduit.get(line.produit.id) || {
+          boite: 0, plaquette: 0, piece: 0,
+          type_prix: line.type_prix
+        };
+        existing[line.unite] += line.quantite;
+        // Si plusieurs lignes du même produit avec des types différents, on prend le type de la première (normalement identique)
+        if (existing.type_prix !== line.type_prix) {
+          console.warn(`Produit ${line.produit.id} a deux types de prix différents – utilisation du premier`);
+        }
+        byProduit.set(line.produit.id, existing);
+      }
+
+      const items = Array.from(byProduit.entries()).map(([id_produit, qtys]) => ({
+        id_produit,
+        quantite_boite:     qtys.boite,
+        quantite_plaquette: qtys.plaquette,
+        quantite_piece:     qtys.piece,
+        type_prix:          qtys.type_prix,
+      }));
+
+      const res = await venteService.creerCommande({
+        id_client:  selectedClient?.id,
+        client_nom: selectedClient?.nom,
+        items,
+      });
+
+      const venteId = res.data.vente?.id;
+      if (venteId) await venteService.validerCommande(venteId);
+
+      Alert.alert(
+        '✅ Vente confirmée !',
+        `Total : ${format(total)}${selectedClient ? `\nClient : ${selectedClient.nom}` : '\nClient anonyme'}`,
+        [{ text: 'OK', onPress: () => router.replace('/(app)/ventes') }],
+      );
+    } catch (e: any) {
+      Alert.alert('Erreur', e.response?.data?.detail || 'Erreur lors de la vente');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // ─── Vérifier si un produit a des lignes dans le panier ──
+  const produitDansCartCount = (produit: Produit): number => {
+    let count = 0;
+    for (const u of ['boite', 'plaquette', 'piece'] as Unite[]) {
+      const line = cart.get(cartKey(produit.id, u));
+      if (line) count += line.quantite;
+    }
+    return count;
+  };
+
+  // ─────────────────────────────────────────────────────────
+  if (loading) return (
+    <View style={s.centered}><ActivityIndicator size="large" color={COLORS.primary} /></View>
+  );
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={s.container}>
+
+        {/* ── Header ── */}
+        <View style={s.header}>
+          <TouchableOpacity onPress={router.back}>
+            <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
+          </TouchableOpacity>
+          <Text style={s.title}>Nouvelle vente</Text>
+          <TouchableOpacity style={s.clientHeaderBtn} onPress={() => setShowClientModal(true)}>
+            <Ionicons name="person-add-outline" size={22} color={COLORS.primary} />
+          </TouchableOpacity>
+        </View>
+
+        {/* ── Barre client ── */}
+        <TouchableOpacity style={s.clientBar} onPress={() => setShowClientModal(true)}>
+          <Ionicons
+            name={selectedClient ? 'person-circle' : 'person-outline'}
+            size={18}
+            color={selectedClient ? COLORS.primary : COLORS.gray}
+          />
+          <Text style={[s.clientText, selectedClient && { color: COLORS.primary, fontWeight: '600' }]}>
+            {selectedClient
+              ? `${selectedClient.nom}${selectedClient.telephone ? '  ·  ' + selectedClient.telephone : ''}`
+              : '⚠️  Client anonyme — toucher pour associer un client'}
+          </Text>
+          {selectedClient
+            ? <TouchableOpacity onPress={() => setSelectedClient(null)}>
+                <Ionicons name="close-circle" size={18} color={COLORS.gray} />
+              </TouchableOpacity>
+            : <Ionicons name="chevron-forward" size={16} color={COLORS.gray} />
+          }
+        </TouchableOpacity>
+
+        {/* ── Recherche produit ── */}
+        <SearchBar value={search} onChangeText={setSearch} placeholder="Rechercher un produit..." />
+
+        {/* ── Liste produits ── */}
+        <FlatList
+          data={filtered}
+          keyExtractor={item => item.id.toString()}
+          style={{ flex: 1 }}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={<EmptyState icon="cube-outline" title="Aucun produit" subtitle="Modifiez la recherche" />}
+          renderItem={({ item }) => {
+            const inCartQty = produitDansCartCount(item);
+            const stockOk   = (item.stock_total_piece || 0) > 0;
+
+            return (
+              <TouchableOpacity
+                style={[s.prodCard, !stockOk && s.prodCardDisabled]}
+                onPress={() => stockOk && handleOpenUniteModal(item)}
+                disabled={!stockOk}
+                activeOpacity={0.75}
+              >
+                <View style={s.prodInfo}>
+                  <Text style={s.prodNom} numberOfLines={1}>{item.nom}</Text>
+                  <View style={s.prixRow}>
+                    <Text style={s.prixBoite}>{format(item.prix_vente)}/bt</Text>
+                    {item.prix_plaquette != null && (
+                      <Text style={s.prixUnit}>{format(item.prix_plaquette)}/pl</Text>
+                    )}
+                    {item.prix_piece != null && (
+                      <Text style={s.prixUnit}>{format(item.prix_piece)}/pc</Text>
+                    )}
+                  </View>
+                  <Text style={[s.prodStock, !stockOk && { color: COLORS.danger }]}>
+                    {stockOk
+                      ? `${item.stock_boite} boîtes · ${item.stock_total_piece} pcs`
+                      : 'Rupture de stock'}
+                  </Text>
+                </View>
+
+                {inCartQty > 0 ? (
+                  <View style={s.inCartBadge}>
+                    <Ionicons name="create-outline" size={14} color={COLORS.primary} />
+                    <Text style={s.inCartText}>Modifier</Text>
+                  </View>
+                ) : (
+                  <View style={s.addCircle}>
+                    <Ionicons name="add" size={22} color={stockOk ? COLORS.primary : COLORS.gray} />
+                  </View>
+                )}
+              </TouchableOpacity>
+            );
+          }}
+        />
+
+        {/* ── Panier fixe en bas ── */}
+        {cartLines.length > 0 && (
+          <View style={s.cartPanel}>
+            <ScrollView style={s.cartLines} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+              {cartLines.map(line => {
+                const key = cartKey(line.produit.id, line.unite);
+                return (
+                  <View key={key} style={s.cartRow}>
+                    <TouchableOpacity onPress={() => removeCartLine(key)} style={s.trashBtn}>
+                      <Ionicons name="trash-outline" size={14} color={COLORS.danger} />
+                    </TouchableOpacity>
+
+                    <Text style={s.cartNom} numberOfLines={1}>
+                      {line.produit.nom}
+                      {line.type_prix === 'wholesale' && (
+                        <Text style={s.wholesaleBadge}> (gros)</Text>
+                      )}
+                    </Text>
+                    <Text style={s.cartUnite}>{UNITE_LABELS[line.unite]}</Text>
+
+                    {/* Stepper +/- inline */}
+                    <View style={s.cartStepper}>
+                      <TouchableOpacity style={s.stepBtn} onPress={() => updateCartLineQty(key, -1)}>
+                        <Ionicons name="remove" size={12} color={COLORS.primary} />
+                      </TouchableOpacity>
+                      <Text style={s.cartQte}>{line.quantite}</Text>
+                      <TouchableOpacity style={s.stepBtn} onPress={() => updateCartLineQty(key, +1)}>
+                        <Ionicons name="add" size={12} color={COLORS.primary} />
+                      </TouchableOpacity>
+                    </View>
+
+                    <Text style={s.cartMontant}>{format(line.quantite * line.prix_unitaire)}</Text>
+                  </View>
+                );
+              })}
+            </ScrollView>
+
+            <View style={s.cartFooter}>
+              <View style={s.totalWrap}>
+                <Text style={s.totalLabel}>{cartLines.length} ligne{cartLines.length > 1 ? 's' : ''}</Text>
+                <Text style={s.totalAmount}>{format(total)}</Text>
+              </View>
+              <TouchableOpacity
+                style={[s.confirmBtn, saving && s.confirmBtnDisabled]}
+                onPress={handleSubmit}
+                disabled={saving}
+                activeOpacity={0.85}
+              >
+                {saving
+                  ? <ActivityIndicator color="#fff" size="small" />
+                  : <>
+                      <Ionicons name="checkmark-circle" size={20} color="#fff" />
+                      <Text style={s.confirmBtnText}>Confirmer</Text>
+                    </>
+                }
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+      </View>
+
+      {/* ══════════════════════════════════════════════════════
+          MODAL MULTI-UNITÉS + SÉLECTION DU TYPE DE PRIX
+      ══════════════════════════════════════════════════════ */}
+      <Modal visible={showUniteModal} animationType="slide" transparent>
+        <View style={s.modalOverlay}>
+          <View style={s.modalBox}>
+            <View style={s.modalHeader}>
+              <View style={s.modalIconBox}>
+                <Ionicons name="cube" size={20} color={COLORS.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.modalTitle} numberOfLines={1}>{produitEnCours?.nom}</Text>
+                <Text style={s.modalSub}>
+                  Stock : {produitEnCours?.stock_boite} boîtes · {produitEnCours?.stock_total_piece} pcs
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setShowUniteModal(false)}>
+                <Ionicons name="close" size={22} color={COLORS.gray} />
+              </TouchableOpacity>
+            </View>
+
+            {/* ── Sélecteur du type de prix ── */}
+            <View style={s.prixTypeSelector}>
+              <TouchableOpacity
+                style={[s.prixTypeOption, prixType === 'retail' && s.prixTypeActive]}
+                onPress={() => setPrixType('retail')}
+              >
+                <Text style={[s.prixTypeText, prixType === 'retail' && s.prixTypeTextActive]}>Prix détail</Text>
+                {produitEnCours && (
+                  <Text style={s.prixTypeSub}>{format(getPrixUnite(produitEnCours, 'boite', 'retail'))}/boîte</Text>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  s.prixTypeOption,
+                  prixType === 'wholesale' && s.prixTypeActive,
+                  !produitEnCours?.prix_gros && s.prixTypeDisabled
+                ]}
+                onPress={() => produitEnCours?.prix_gros && setPrixType('wholesale')}
+                disabled={!produitEnCours?.prix_gros}
+              >
+                <Text style={[s.prixTypeText, prixType === 'wholesale' && s.prixTypeTextActive]}>Prix gros</Text>
+                {produitEnCours && produitEnCours.prix_gros ? (
+                  <Text style={s.prixTypeSub}>{format(getPrixUnite(produitEnCours, 'boite', 'wholesale'))}/boîte</Text>
+                ) : (
+                  <Text style={s.prixTypeSub}>Non défini</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            <Text style={s.modalHint}>
+              Vous pouvez combiner plusieurs unités du même produit 👇
+            </Text>
+
+            {/* ── Ligne boîte ── */}
+            <UniteRow
+              label="Boîte"
+              icon="cube"
+              prix={produitEnCours ? format(getPrixUnite(produitEnCours, 'boite', prixType)) : ''}
+              stockMax={produitEnCours ? getStockMax(produitEnCours, 'boite') : 0}
+              value={qteBoite}
+              onChange={setQteBoite}
+            />
+            {/* ── Ligne plaquette ── */}
+            <UniteRow
+              label="Plaquette"
+              icon="layers"
+              prix={produitEnCours ? format(getPrixUnite(produitEnCours, 'plaquette', prixType)) : ''}
+              stockMax={produitEnCours ? getStockMax(produitEnCours, 'plaquette') : 0}
+              value={qtePlaquette}
+              onChange={setQtePlaquette}
+            />
+            {/* ── Ligne pièce ── */}
+            <UniteRow
+              label="Pièce"
+              icon="ellipse"
+              prix={produitEnCours ? format(getPrixUnite(produitEnCours, 'piece', prixType)) : ''}
+              stockMax={produitEnCours ? getStockMax(produitEnCours, 'piece') : 0}
+              value={qtePiece}
+              onChange={setQtePiece}
+            />
+
+            {/* Total de la sélection */}
+            {produitEnCours && (
+              <View style={s.selectionTotal}>
+                <Text style={s.selectionTotalLabel}>Total sélection :</Text>
+                <Text style={s.selectionTotalVal}>
+                  {format(
+                    (parseInt(qteBoite     || '0') || 0) * getPrixUnite(produitEnCours, 'boite', prixType) +
+                    (parseInt(qtePlaquette || '0') || 0) * getPrixUnite(produitEnCours, 'plaquette', prixType) +
+                    (parseInt(qtePiece     || '0') || 0) * getPrixUnite(produitEnCours, 'piece', prixType),
+                  )}
+                </Text>
+              </View>
+            )}
+
+            <TouchableOpacity style={s.addToCartBtn} onPress={handleConfirmerAjout}>
+              <Ionicons name="cart" size={18} color="#fff" />
+              <Text style={s.addToCartText}>Ajouter au panier</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ══════════════════════════════════════════════════════
+          MODAL CLIENT (inchangé)
+      ══════════════════════════════════════════════════════ */}
+      <Modal visible={showClientModal} animationType="slide" transparent>
+        <View style={s.modalOverlay}>
+          <View style={[s.modalBox, { maxHeight: '85%' }]}>
+            <View style={s.modalHeader}>
+              <View style={s.modalIconBox}>
+                <Ionicons name="people" size={20} color={COLORS.primary} />
+              </View>
+              <Text style={s.modalTitle}>Client</Text>
+              <TouchableOpacity onPress={() => setShowClientModal(false)}>
+                <Ionicons name="close" size={22} color={COLORS.gray} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={s.tabBar}>
+              {(['search', 'create'] as const).map(tab => (
+                <TouchableOpacity
+                  key={tab}
+                  style={[s.tab, clientTab === tab && s.tabActive]}
+                  onPress={() => setClientTab(tab)}
+                >
+                  <Ionicons
+                    name={tab === 'search' ? 'search' : 'person-add'}
+                    size={15}
+                    color={clientTab === tab ? COLORS.primary : COLORS.gray}
+                  />
+                  <Text style={[s.tabText, clientTab === tab && s.tabTextActive]}>
+                    {tab === 'search' ? 'Client existant' : 'Nouveau client'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {clientTab === 'search' && (
+              <>
+                <TextInput
+                  style={s.clientSearchInput}
+                  placeholder="Rechercher par nom ou téléphone..."
+                  value={clientSearch}
+                  onChangeText={setClientSearch}
+                  autoFocus
+                />
+                <ScrollView style={{ maxHeight: 280 }} keyboardShouldPersistTaps="handled">
+                  {/* Option anonyme */}
+                  <TouchableOpacity
+                    style={s.clientItem}
+                    onPress={() => { setSelectedClient(null); setShowClientModal(false); }}
+                  >
+                    <View style={[s.clientAvatar, { backgroundColor: COLORS.grayLight }]}>
+                      <Ionicons name="person-outline" size={18} color={COLORS.gray} />
+                    </View>
+                    <View>
+                      <Text style={s.clientNom}>Client anonyme</Text>
+                      <Text style={s.clientSub}>Vente sans client associé</Text>
+                    </View>
+                  </TouchableOpacity>
+
+                  {clientsFiltered.map(c => (
+                    <TouchableOpacity
+                      key={c.id}
+                      style={[s.clientItem, selectedClient?.id === c.id && s.clientItemSelected]}
+                      onPress={() => { setSelectedClient(c); setShowClientModal(false); setClientSearch(''); }}
+                    >
+                      <View style={s.clientAvatar}>
+                        <Text style={s.clientAvatarText}>{c.nom.charAt(0).toUpperCase()}</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.clientNom}>{c.nom}</Text>
+                        {c.telephone && <Text style={s.clientSub}>{c.telephone}</Text>}
+                      </View>
+                      {selectedClient?.id === c.id && (
+                        <Ionicons name="checkmark-circle" size={20} color={COLORS.primary} />
+                      )}
+                    </TouchableOpacity>
+                  ))}
+
+                  {clientsFiltered.length === 0 && clientSearch.length > 0 && (
+                    <View style={s.noClientWrap}>
+                      <Text style={s.noClientText}>Aucun client pour "{clientSearch}"</Text>
+                      <TouchableOpacity
+                        onPress={() => { setNewClientNom(clientSearch); setClientTab('create'); }}
+                        style={s.createFromSearchBtn}
+                      >
+                        <Ionicons name="person-add" size={16} color={COLORS.primary} />
+                        <Text style={s.createFromSearchText}>Créer "{clientSearch}"</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </ScrollView>
+              </>
+            )}
+
+            {clientTab === 'create' && (
+              <ScrollView keyboardShouldPersistTaps="handled" style={{ marginTop: 8 }}>
+                {[
+                  { label: 'Nom complet *', value: newClientNom, set: setNewClientNom, type: 'default' as const, caps: 'words' as const },
+                  { label: 'Téléphone', value: newClientTel, set: setNewClientTel, type: 'phone-pad' as const, caps: 'none' as const },
+                  { label: 'Email', value: newClientEmail, set: setNewClientEmail, type: 'email-address' as const, caps: 'none' as const },
+                ].map(f => (
+                  <View key={f.label}>
+                    <Text style={s.createLabel}>{f.label}</Text>
+                    <TextInput
+                      style={s.createInput}
+                      value={f.value}
+                      onChangeText={f.set}
+                      keyboardType={f.type}
+                      autoCapitalize={f.caps}
+                    />
+                  </View>
+                ))}
+                <TouchableOpacity
+                  style={[s.createBtn, creatingClient && { opacity: 0.7 }]}
+                  onPress={handleCreerClient}
+                  disabled={creatingClient}
+                >
+                  {creatingClient
+                    ? <ActivityIndicator color="#fff" size="small" />
+                    : <><Ionicons name="person-add" size={18} color="#fff" /><Text style={s.createBtnText}>Créer et sélectionner</Text></>
+                  }
+                </TouchableOpacity>
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+    </KeyboardAvoidingView>
+  );
+}
+
+// ─── Composant ligne d'unité ─────────────────────────────────
+function UniteRow({
+  label, icon, prix, stockMax, value, onChange,
+}: {
+  label: string; icon: string; prix: string;
+  stockMax: number; value: string; onChange: (v: string) => void;
+}) {
+  const qty = parseInt(value || '0') || 0;
+  return (
+    <View style={s.uniteRow}>
+      <View style={s.uniteLeft}>
+        <Ionicons name={icon as any} size={18} color={COLORS.primary} />
+        <View>
+          <Text style={s.uniteLabel}>{label}</Text>
+          <Text style={s.unitePrix}>{prix} · stock : {stockMax}</Text>
+        </View>
+      </View>
+      <View style={s.uniteStepper}>
+        <TouchableOpacity
+          style={s.stepperBtn}
+          onPress={() => onChange(String(Math.max(0, qty - 1)))}
+        >
+          <Ionicons name="remove" size={16} color={COLORS.primary} />
+        </TouchableOpacity>
+        <TextInput
+          style={s.stepperInput}
+          value={value}
+          onChangeText={v => onChange(v.replace(/[^0-9]/g, ''))}
+          keyboardType="number-pad"
+          selectTextOnFocus
+          maxLength={3}
+        />
+        <TouchableOpacity
+          style={s.stepperBtn}
+          onPress={() => { if (qty < stockMax) onChange(String(qty + 1)); }}
+        >
+          <Ionicons name="add" size={16} color={COLORS.primary} />
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  container:         { flex: 1, backgroundColor: COLORS.background },
+  centered:          { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  header:            { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  title:             { fontSize: 18, fontWeight: '700', color: COLORS.secondary },
+  clientHeaderBtn:   { padding: 4 },
+  clientBar:         { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLORS.primaryLight, paddingHorizontal: 14, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: '#c8f0e0' },
+  clientText:        { flex: 1, fontSize: 13, color: COLORS.gray },
+  prodCard:          { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', marginHorizontal: 12, marginBottom: 6, borderRadius: 10, padding: 12, elevation: 1 },
+  prodCardDisabled:  { opacity: 0.4 },
+  prodInfo:          { flex: 1, marginRight: 8 },
+  prodNom:           { fontSize: 14, fontWeight: '600', color: COLORS.secondary },
+  prixRow:           { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 3 },
+  prixBoite:         { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  prixUnit:          { fontSize: 11, color: COLORS.gray },
+  prodStock:         { fontSize: 11, color: COLORS.gray, marginTop: 3 },
+  inCartBadge:       { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: COLORS.primaryLight, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20 },
+  inCartText:        { fontSize: 12, color: COLORS.primary, fontWeight: '600' },
+  addCircle:         { width: 34, height: 34, borderRadius: 17, borderWidth: 1.5, borderColor: COLORS.border, justifyContent: 'center', alignItems: 'center' },
+
+  // Panier
+  cartPanel:         { backgroundColor: '#fff', borderTopWidth: 1.5, borderTopColor: COLORS.border, elevation: 12, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 8, shadowOffset: { width: 0, height: -3 } },
+  cartLines:         { maxHeight: 150 },
+  cartRow:           { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: COLORS.grayLight, gap: 4 },
+  trashBtn:          { padding: 4 },
+  cartNom:           { flex: 1, fontSize: 12, color: COLORS.secondary },
+  wholesaleBadge:    { fontSize: 10, color: COLORS.info, fontWeight: 'normal' },
+  cartUnite:         { fontSize: 11, color: COLORS.gray, minWidth: 52 },
+  cartStepper:       { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  stepBtn:           { width: 22, height: 22, borderRadius: 11, backgroundColor: COLORS.primaryLight, justifyContent: 'center', alignItems: 'center' },
+  cartQte:           { fontSize: 14, fontWeight: '700', color: COLORS.primary, minWidth: 24, textAlign: 'center' },
+  cartMontant:       { fontSize: 12, fontWeight: '700', color: COLORS.primary, minWidth: 70, textAlign: 'right' },
+  cartFooter:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12, paddingBottom: Platform.OS === 'ios' ? 24 : 12 },
+  totalWrap:         { flex: 1 },
+  totalLabel:        { fontSize: 11, color: COLORS.gray },
+  totalAmount:       { fontSize: 22, fontWeight: 'bold', color: COLORS.secondary },
+  confirmBtn:        { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.primary, paddingHorizontal: 18, paddingVertical: 14, borderRadius: 12, elevation: 4 },
+  confirmBtnDisabled:{ opacity: 0.65 },
+  confirmBtnText:    { color: '#fff', fontSize: 14, fontWeight: '700' },
+
+  // Modal commun
+  modalOverlay:      { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  modalBox:          { backgroundColor: '#fff', borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20, paddingBottom: 36 },
+  modalHeader:       { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
+  modalIconBox:      { width: 38, height: 38, borderRadius: 10, backgroundColor: COLORS.primaryLight, justifyContent: 'center', alignItems: 'center' },
+  modalTitle:        { flex: 1, fontSize: 16, fontWeight: '700', color: COLORS.secondary },
+  modalSub:          { fontSize: 11, color: COLORS.gray, marginTop: 1 },
+  modalHint:         { fontSize: 12, color: COLORS.gray, marginBottom: 14, paddingHorizontal: 2 },
+
+  // Sélecteur type de prix
+  prixTypeSelector:  { flexDirection: 'row', gap: 12, marginBottom: 16 },
+  prixTypeOption:    { flex: 1, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, padding: 12, alignItems: 'center' },
+  prixTypeActive:    { borderColor: COLORS.primary, backgroundColor: COLORS.primaryLight },
+  prixTypeDisabled:  { opacity: 0.5, backgroundColor: COLORS.grayLight },
+  prixTypeText:      { fontSize: 14, fontWeight: '600', color: COLORS.secondary },
+  prixTypeTextActive:{ color: COLORS.primary },
+  prixTypeSub:       { fontSize: 11, color: COLORS.gray, marginTop: 4 },
+
+  // Lignes d'unité dans le modal
+  uniteRow:          { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: COLORS.grayLight },
+  uniteLeft:         { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  uniteLabel:        { fontSize: 14, fontWeight: '600', color: COLORS.secondary },
+  unitePrix:         { fontSize: 11, color: COLORS.gray, marginTop: 2 },
+  uniteStepper:      { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  stepperBtn:        { width: 32, height: 32, borderRadius: 16, backgroundColor: COLORS.primaryLight, justifyContent: 'center', alignItems: 'center' },
+  stepperInput:      { width: 52, height: 40, borderWidth: 1.5, borderColor: COLORS.primary, borderRadius: 8, textAlign: 'center', fontSize: 18, fontWeight: '700', color: COLORS.secondary },
+
+  selectionTotal:    { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: COLORS.primaryLight, borderRadius: 10, padding: 12, marginTop: 14, marginBottom: 14 },
+  selectionTotalLabel:{ fontSize: 13, color: COLORS.secondary, fontWeight: '500' },
+  selectionTotalVal: { fontSize: 18, fontWeight: 'bold', color: COLORS.primary },
+
+  addToCartBtn:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: COLORS.primary, borderRadius: 12, padding: 15 },
+  addToCartText:     { color: '#fff', fontSize: 15, fontWeight: '700' },
+
+  // Modal client (inchangé)
+  tabBar:            { flexDirection: 'row', borderRadius: 10, backgroundColor: COLORS.grayLight, padding: 3, marginBottom: 14 },
+  tab:               { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 8, borderRadius: 8 },
+  tabActive:         { backgroundColor: '#fff', elevation: 2 },
+  tabText:           { fontSize: 13, color: COLORS.gray },
+  tabTextActive:     { color: COLORS.primary, fontWeight: '700' },
+  clientSearchInput: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, padding: 11, fontSize: 14, marginBottom: 8, color: COLORS.secondary },
+  clientItem:        { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: COLORS.grayLight },
+  clientItemSelected:{ backgroundColor: COLORS.primaryLight, borderRadius: 8, paddingHorizontal: 8 },
+  clientAvatar:      { width: 38, height: 38, borderRadius: 19, backgroundColor: COLORS.primaryLight, justifyContent: 'center', alignItems: 'center' },
+  clientAvatarText:  { fontSize: 16, fontWeight: 'bold', color: COLORS.primary },
+  clientNom:         { fontSize: 14, fontWeight: '600', color: COLORS.secondary },
+  clientSub:         { fontSize: 12, color: COLORS.gray, marginTop: 1 },
+  noClientWrap:      { padding: 16, alignItems: 'center', gap: 10 },
+  noClientText:      { fontSize: 13, color: COLORS.gray, textAlign: 'center' },
+  createFromSearchBtn:{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.primaryLight, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 },
+  createFromSearchText:{ fontSize: 13, color: COLORS.primary, fontWeight: '600' },
+  createLabel:       { fontSize: 12, fontWeight: '600', color: COLORS.gray, marginBottom: 6, marginTop: 10 },
+  createInput:       { borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, padding: 12, fontSize: 15, marginBottom: 4, color: COLORS.secondary },
+  createBtn:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: COLORS.primary, borderRadius: 12, padding: 14, marginTop: 16, marginBottom: 10 },
+  createBtnText:     { color: '#fff', fontSize: 15, fontWeight: '700' },
+});
+========== app/(app)/ventes/index.tsx ==========
+
+// app/(app)/ventes/index.tsx — Pharmy-C v4.2
+// ============================================================
+// LOGIQUE RÔLE :
+//   vendeur  → titre "Mes ventes", voit uniquement ses ventes
+//              (filtrées côté backend par id_utilisateur)
+//   caissier → titre "À encaisser", filtre confirmée/payée par défaut
+//   autres   → tout
+// StatutBadge compact dans chaque ligne
+// ============================================================
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View, Text, StyleSheet, FlatList, TouchableOpacity,
+  ActivityIndicator, RefreshControl, TextInput,
+} from 'react-native';
+import { useRouter }   from 'expo-router';
+import { Ionicons }    from '@expo/vector-icons';
+import { venteService }  from '../../../src/services/venteService';
+import { StatutBadge }   from '../../../src/components/shared/StatutBadge';
+import { useDevise }     from '../../../src/context/DeviseContext';
+import { useAuth }       from '../../../src/context/AuthContext';
+import { COLORS }        from '../../../src/constants/colors';
+import { ROLES }         from '../../../src/constants/roles';
+import { EmptyState }    from '../../../src/components/shared/EmptyState';
+import { formatDateTime} from '../../../src/utils/formatters';
+import { Vente }         from '../../../src/types';
+import { useBackNavigation } from '@/src/hooks/useBackNavigation';
+//import { useBackNavigation } from '@/src/hooks/useBackNavigation';
+ 
+// Filtres visibles selon le rôle
+function getStatuts(role: string) {
+  if (role === ROLES.CAISSIER) return [
+    { key: 'confirmee', label: 'À encaisser' },
+    { key: 'payee',     label: 'Payées'      },
+  ];
+  return [
+    { key: 'tous',      label: 'Toutes'     },
+    { key: 'brouillon', label: 'Brouillons' },
+    { key: 'confirmee', label: 'Confirmées' },
+    { key: 'payee',     label: 'Payées'     },
+    { key: 'annulee',   label: 'Annulées'   },
+  ];
+}
+ 
+function getTitre(role: string): string {
+  if (role === ROLES.VENDEUR)  return 'Mes ventes';
+  if (role === ROLES.CAISSIER) return 'À encaisser';
+  return 'Ventes';
+}
+ 
+function getEmptyMessage(role: string, search: string): string {
+  if (search)                  return `Aucun résultat pour "${search}"`;
+  if (role === ROLES.VENDEUR)  return 'Vous n\'avez pas encore de vente';
+  if (role === ROLES.CAISSIER) return 'Aucune vente à encaisser';
+  return 'Aucune vente — touchez + pour créer';
+}
+ 
+
+export default function VentesScreen() {
+  const router      = useRouter();
+  const { format }  = useDevise();
+  const { user }    = useAuth();
+  const role        = user?.role ?? '';
+  //const { goBack } = useBackNavigation('/(app)/dashboard');
+  //const { goBack }    = useBackNavigation('/(app)/ventes');
+ 
+  const [ventes,     setVentes]     = useState<Vente[]>([]);
+  const [loading,    setLoading]    = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [search,     setSearch]     = useState('');
+  // Caissier : filtré sur "confirmee" par défaut
+  const [statut, setStatut] = useState(
+    role === ROLES.CAISSIER ? 'confirmee' : 'tous'
+  );
+ 
+  const canCreate = role !== ROLES.CAISSIER;
+  const statuts   = getStatuts(role);
+ 
+  const load = useCallback(async () => {
+    try {
+      const params: any = {};
+      if (statut !== 'tous') params.statut = statut;
+      const res  = await venteService.getVentes(params);
+      const data = (res as any)?.data ?? res;
+      setVentes(Array.isArray(data) ? data : []);
+    } catch {
+      setVentes([]);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [statut]);
+ 
+  useEffect(() => { load(); }, [load]);
+ 
+  // Filtrage local
+  const filtered = ventes.filter(v => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (
+      v.code?.toLowerCase().includes(q) ||
+      v.client_nom?.toLowerCase().includes(q) ||
+      String(v.total).includes(q)
+    );
+  });
+ 
+  if (loading) return (
+    <View style={vs.centered}><ActivityIndicator size="large" color={COLORS.primary} /></View>
+  );
+ 
+  return (
+    <View style={vs.container}>
+ 
+      {/* ── Titre + Barre recherche + bouton ajouter ── */}
+      <View style={vs.topBar}>
+        <Text style={vs.titre}>{getTitre(role)}</Text>
+        {role === ROLES.VENDEUR && (
+          <View style={vs.roleBadge}>
+            <Text style={vs.roleBadgeText}>Mes ventes uniquement</Text>
+          </View>
+        )}
+      </View>
+ 
+      <View style={vs.searchBar}>
+        <View style={vs.searchInput}>
+          <Ionicons name="search-outline" size={18} color={COLORS.gray} />
+          <TextInput
+            style={vs.searchText}
+            placeholder="Rechercher..."
+            placeholderTextColor={COLORS.gray}
+            value={search}
+            onChangeText={setSearch}
+          />
+          {search.length > 0 && (
+            <TouchableOpacity onPress={() => setSearch('')}>
+              <Ionicons name="close-circle" size={16} color={COLORS.gray} />
+            </TouchableOpacity>
+          )}
+        </View>
+        {canCreate && (
+          <TouchableOpacity
+            style={vs.addBtn}
+            onPress={() => router.push('/(app)/ventes/ajouter' as any)}
+          >
+            <Ionicons name="add" size={22} color="#fff" />
+          </TouchableOpacity>
+        )}
+      </View>
+ 
+      {/* ── Filtres statuts ── */}
+      <FlatList
+        horizontal data={statuts} keyExtractor={s => s.key}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 8, gap: 8 }}
+        renderItem={({ item }) => (
+          <TouchableOpacity
+            style={[vs.chip, statut === item.key && vs.chipActive]}
+            onPress={() => setStatut(item.key)}
+          >
+            <Text style={[vs.chipText, statut === item.key && vs.chipTextActive]}>
+              {item.label}
+            </Text>
+          </TouchableOpacity>
+        )}
+      />
+ 
+      {/* ── Compteur ── */}
+      {filtered.length > 0 && (
+        <Text style={vs.compteur}>
+          {filtered.length} vente{filtered.length > 1 ? 's' : ''}
+          {role === ROLES.VENDEUR ? ' (les miennes)' : ''}
+        </Text>
+      )}
+ 
+      {/* ── Liste ventes ── */}
+      <FlatList
+        data={filtered}
+        keyExtractor={item => String(item.id)}
+        contentContainerStyle={{ paddingBottom: 24 }}
+        refreshControl={
+          <RefreshControl refreshing={refreshing}
+            onRefresh={() => { setRefreshing(true); load(); }}
+            colors={[COLORS.primary]} tintColor={COLORS.primary} />
+        }
+        ListEmptyComponent={
+          <EmptyState
+            icon="cart-outline"
+            title="Aucune vente"
+            subtitle={getEmptyMessage(role, search)}
+          />
+        }
+        renderItem={({ item }) => (
+          <VenteRow vente={item} format={format} role={role} router={router} />
+        )}
+      />
+    </View>
+  );
+}
+ 
+// ─── Ligne vente ─────────────────────────────────────────────
+function VenteRow({ vente, format, role, router }: {
+  vente:  Vente;
+  format: (n: any) => string;
+  role:   string;
+  router: any;
+}) {
+  const restePositif = (vente.reste_a_payer ?? 0) > 0 && vente.statut !== 'annulee';
+ 
+  return (
+    <TouchableOpacity
+      style={vs.card}
+      onPress={() => router.push(`/(app)/ventes/${vente.id}` as any)}
+      activeOpacity={0.75}
+    >
+      {/* Ligne 1 : code + montant */}
+      <View style={vs.row1}>
+        <Text style={vs.code}>{vente.code}</Text>
+        <Text style={vs.montant}>{format(vente.total)}</Text>
+      </View>
+ 
+      {/* Ligne 2 : client + date */}
+      <View style={vs.row2}>
+        <Text style={vs.client} numberOfLines={1}>
+          {vente.client_nom ?? 'Client anonyme'}
+        </Text>
+        <Text style={vs.date}>{formatDateTime(vente.date_vente)}</Text>
+      </View>
+ 
+      {/* Ligne 3 : badge statut + reste à payer */}
+      <View style={vs.row3}>
+        <StatutBadge statut={vente.statut} size="small" />
+        {restePositif && (
+          <View style={vs.restePill}>
+            <Ionicons name="time-outline" size={10} color={COLORS.warning} />
+            <Text style={vs.resteText}>Reste {format(vente.reste_a_payer)}</Text>
+          </View>
+        )}
+        {/* Pour le caissier : bouton rapide encaisser */}
+        {role === ROLES.CAISSIER && vente.statut === 'confirmee' && (
+          <TouchableOpacity
+            style={vs.encaisserBtn}
+            onPress={() => router.push(`/(app)/ventes/${vente.id}` as any)}
+          >
+            <Text style={vs.encaisserText}>Encaisser</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    </TouchableOpacity>
+  );
+}
+ 
+const vs = StyleSheet.create({
+  container:      { flex: 1, backgroundColor: COLORS.background },
+  centered:       { flex: 1, justifyContent: 'center', alignItems: 'center' },
+ 
+  topBar:         { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6, gap: 10 },
+  titre:          { fontSize: 20, fontWeight: 'bold', color: COLORS.secondary },
+  roleBadge:      { backgroundColor: COLORS.primaryLight, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 12 },
+  roleBadgeText:  { fontSize: 11, color: COLORS.primary, fontWeight: '600' },
+ 
+  searchBar:      { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 4, gap: 10 },
+  searchInput:    { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, gap: 8, borderWidth: 1, borderColor: COLORS.border },
+  searchText:     { flex: 1, fontSize: 14, color: COLORS.secondary },
+  addBtn:         { backgroundColor: COLORS.primary, width: 44, height: 44, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
+ 
+  chip:           { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20, backgroundColor: '#fff', borderWidth: 1, borderColor: COLORS.border },
+  chipActive:     { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  chipText:       { fontSize: 12, color: COLORS.gray },
+  chipTextActive: { color: '#fff', fontWeight: '600' },
+ 
+  compteur:       { fontSize: 12, color: COLORS.gray, marginHorizontal: 16, marginBottom: 4 },
+ 
+  card:           { backgroundColor: '#fff', marginHorizontal: 16, marginBottom: 8, borderRadius: 12, padding: 14, elevation: 1, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
+  row1:           { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
+  row2:           { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  row3:           { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+ 
+  code:           { fontSize: 14, fontWeight: '700', color: COLORS.secondary },
+  montant:        { fontSize: 15, fontWeight: 'bold', color: COLORS.primary },
+  client:         { fontSize: 13, color: COLORS.gray, flex: 1 },
+  date:           { fontSize: 11, color: COLORS.gray },
+ 
+  restePill:      { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#fef3e2', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 },
+  resteText:      { fontSize: 10, color: COLORS.warning, fontWeight: '600' },
+ 
+  encaisserBtn:   { marginLeft: 'auto', backgroundColor: COLORS.primary, paddingHorizontal: 12, paddingVertical: 4, borderRadius: 10 },
+  encaisserText:  { fontSize: 11, color: '#fff', fontWeight: '700' },
+});
+ 
+ 
+========== src/services/clientService.ts ==========
+
+// ─────────────────────────────────────────────
+// src/services/clientService.ts
+// ─────────────────────────────────────────────
+import api from './api';
+ 
+export const clientService = {
+  getClients: (params?: any) => api.get('/clients', { params }),
+  getClient: (id: number) => api.get(`/clients/${id}`),
+  createClient: (data: any) => api.post('/clients', data),
+  updateClient: (id: number, data: any) => api.patch(`/clients/${id}`, data),
+  deleteClient: (id: number) => api.delete(`/clients/${id}`),
+};
+========== src/services/produitService.ts ==========
+
+
+// ─────────────────────────────────────────────
+// src/services/produitService.ts
+// ─────────────────────────────────────────────
+import api from './api';
+ 
+export const produitService = {
+  getProduits: (params?: any) => api.get('/produits', { params }),
+  getProduit: (id: number) => api.get(`/produits/${id}`),
+  createProduit: (data: any) => api.post('/produits', data),
+  updateProduit: (id: number, data: any) => api.patch(`/produits/${id}`, data),
+  deleteProduit: (id: number) => api.delete(`/produits/${id}`),
+  getLowStock: () => api.get('/produits/low-stock'),
+  getExpiring: (days = 30) => api.get('/produits/expiring', { params: { days } }),
+   uploadImage: (id: number, formData: FormData) =>
+   api.post(`/produits/${id}/image`, formData, {
+     headers: { 'Content-Type': 'multipart/form-data' },
+   }),
+ deleteImage: (id: number) =>
+   api.delete(`/produits/${id}/image`),
+};
+========== src/services/stockService.ts ==========
+
+// src/services/stockService.ts — Pharmy-C v4.3
+
+import api from './api';
+import { EntreeStockCreate } from '../types';
+
+export interface EntreeParams {
+  produit_id?:  number;
+  id_fournisseur?: number;
+  date_debut?:  string;
+  date_fin?:    string;
+  skip?:        number;
+  limit?:       number;
+}
+
+export interface SortieCreate {
+  id_produit:  number;
+  quantite:    number;
+  motif?:      string;
+  date_sortie?: string;
+}
+
+export const stockService = {
+  // ── Entrées ─────────────────────────────────────────────
+  getEntrees: (params?: EntreeParams) =>
+    api.get('/entrees_stock', { params }),
+
+  getEntree: (id: number) =>
+    api.get(`/entrees_stock/${id}`),
+
+  // FIX #1 : payload typé — inclut prix_achat_unitaire + montant_achat
+  addEntree: (data: EntreeStockCreate) =>
+    api.post('/entrees_stock', data),
+
+  deleteEntree: (id: number) =>
+    api.delete(`/entrees_stock/${id}`),
+
+  // ── Sorties ─────────────────────────────────────────────
+  getSorties: (params?: EntreeParams) =>
+    api.get('/sorties_stock', { params }),
+
+  addSortie: (data: SortieCreate) =>
+    api.post('/sorties_stock', data),
+
+  updateEntreePrixAchat: (entreeId: number, prixUnitaire: number) =>
+  api.patch(`/finance/entrees/${entreeId}/prix-achat`, null, {
+    params: { prix_achat_unitaire: prixUnitaire },
+  }),
+};
+========== src/services/venteService.ts ==========
+
+// src/services/venteService.ts — Pharmy-C v4.3 OFFLINE
+// Support offline : creerCommande enregistre localement si pas de connexion
+
+import api from './api';
+import { syncService } from './syncService';
+import { Alert } from 'react-native';
+
+export interface VenteParams {
+  statut?:     string;
+  date_debut?: string;
+  date_fin?:   string;
+  skip?:       number;
+  limit?:      number;
+}
+export interface PaiementPayload {
+  montant: number;
+  moyen:   string;
+}
+
+export const venteService = {
+  getVentes:       (params?: VenteParams) => api.get('/ventes', { params }),
+  getVente:        (id: number)           => api.get(`/ventes/${id}`),
+  validerCommande: (id: number)           => api.post(`/ventes/${id}/valider`),
+  payerVente:      (id: number, data: PaiementPayload) => api.post(`/ventes/${id}/payer`, data),
+  annulerVente:    (id: number)           => api.post(`/ventes/${id}/annuler`),
+
+  // ★ MODIFIÉ — Supporte le mode offline
+  async creerCommande(data: any): Promise<any> {
+    const online = await syncService.isOnline();
+
+    if (online) {
+      // Connexion disponible → envoi direct au backend
+      return api.post('/ventes/commande', data);
+    } else {
+      // Pas de connexion → stocker localement
+      syncService.addToQueue(
+        'CREATE_VENTE',
+        '/ventes/commande',
+        'POST',
+        data
+      );
+
+      // Retourner une réponse simulée pour que l'UI ne plante pas
+      return {
+        data: {
+          id:         `offline_${Date.now()}`,
+          code:       `OFF-${Date.now()}`,
+          statut:     'brouillon',
+          total:      data.items?.reduce((s: number, i: any) => s + (i.prix_unitaire * i.quantite_piece), 0) ?? 0,
+          offline:    true,
+          ...data,
+        }
+      };
+    }
+  },
+};

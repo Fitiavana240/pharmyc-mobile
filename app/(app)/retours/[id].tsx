@@ -6,7 +6,7 @@ import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   ActivityIndicator, Alert, TextInput, Modal,
 } from 'react-native';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import {  useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { retourService } from '../../../src/services/retourService';
 import { Retour } from '../../../src/types';
@@ -14,12 +14,11 @@ import { formatCurrency, formatDateTime } from '../../../src/utils/formatters';
 import { StatutBadge } from '../../../src/components/shared/StatutBadge';
 import { COLORS } from '../../../src/constants/colors';
 import { parseId } from '@/src/utils/parseId';
-//import { useBackNavigation } from '../../../src/hooks/useBackNavigation';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
  
 export default function RetourDetailScreen() {
-  const router = useRouter();
- // const { goBack } = useBackNavigation('/(app)/retours');
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const history = useNavigationHistory();
+    const { id } = useLocalSearchParams<{ id: string }>();
   const numericId = parseId(id);  // null si invalide
   const [retour, setRetour] = useState<Retour | null>(null);
   const [loading, setLoading] = useState(true);
@@ -40,14 +39,14 @@ export default function RetourDetailScreen() {
       setTraitForm(f => ({ ...f, montant_rembourse: String(res.data.montant_total) }));
     } catch {
       Alert.alert('Erreur', 'Retour introuvable');
-      router.back();
+      history.goBack();
     } finally {
       setLoading(false);
     }
   };
  
   useEffect(() => {
-  if (!numericId) { router.back(); return; }
+  if (!numericId) { history.goBack(); return; }
   load();
 }, [numericId]);
  
@@ -80,7 +79,7 @@ export default function RetourDetailScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
       <View style={rd.header}>
-        <TouchableOpacity onPress={router.back}>
+        <TouchableOpacity onPress={history.goBack}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <View style={rd.headerCenter}>

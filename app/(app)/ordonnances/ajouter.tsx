@@ -12,7 +12,8 @@ import { clientService } from '../../../src/services/clientService';
 import { produitService } from '../../../src/services/produitService';
 import { Client, Produit } from '../../../src/types';
 import { COLORS } from '../../../src/constants/colors';
-//import { useBackNavigation } from '../../../src/hooks/useBackNavigation';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
+
 
 interface LigneOrdonnanceFormProps {
   ligne: LigneForm;
@@ -35,7 +36,7 @@ interface LigneForm {
  
 export default function AjouterOrdonnanceScreen() {
   const router = useRouter();
- // const { router.back } = useBackNavigation('/(app)/ordonnances');
+  const history = useNavigationHistory();
   const [clients, setClients] = useState<Client[]>([]);
   const [produits, setProduits] = useState<Produit[]>([]);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
@@ -119,7 +120,7 @@ export default function AjouterOrdonnanceScreen() {
         })),
       });
       Alert.alert('Succès', 'Ordonnance enregistrée !', [
-        { text: 'OK', onPress: () => router.back() },
+        { text: 'OK', onPress: () => history.goBack() },
       ]);
     } catch (e: any) {
       Alert.alert('Erreur', e.response?.data?.detail || 'Erreur création');
@@ -140,7 +141,7 @@ export default function AjouterOrdonnanceScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
       <View style={ao.header}>
-        <TouchableOpacity onPress={router.back}>
+        <TouchableOpacity onPress={history.goBack}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={ao.title}>Nouvelle ordonnance</Text>

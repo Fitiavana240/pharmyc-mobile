@@ -13,11 +13,11 @@ import { roleService } from '../../../src/services/roleService';
 import { PhoneInput } from '../../../src/components/shared/PhoneInput';
 import { Role } from '../../../src/types';
 import { COLORS } from '../../../src/constants/colors';
-//import { useBackNavigation } from '../../../src/hooks/useBackNavigation';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
  
 export default function AjouterEmployeScreen() {
   const router = useRouter();
-  //const { goBack } = useBackNavigation('/(app)/employes');
+  const history = useNavigationHistory();
   const [roles, setRoles]     = useState<Role[]>([]);
   const [saving, setSaving]   = useState(false);
   const [showMdp, setShowMdp] = useState(false);
@@ -53,7 +53,7 @@ export default function AjouterEmployeScreen() {
         telephone:    telephone || undefined,
       });
       Alert.alert('✅ Employé ajouté', `${nom} a été créé avec succès.`, [
-        { text: 'OK', onPress: () => router.back() },
+        { text: 'OK', onPress: () => history.goBack() },
       ]);
     } catch (e: any) {
       Alert.alert('Erreur', e.response?.data?.detail || 'Erreur lors de la création');
@@ -81,7 +81,7 @@ export default function AjouterEmployeScreen() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {/* Header */}
       <View style={a.header}>
-        <TouchableOpacity onPress={router.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <TouchableOpacity onPress={history.goBack} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={a.title}>Ajouter un employé</Text>

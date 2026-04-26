@@ -16,6 +16,7 @@ import { formatDate } from '../../../src/utils/formatters';
 import { EmptyState } from '../../../src/components/shared/EmptyState';
 import { SearchBar } from '../../../src/components/shared/SearchBar';
 import { COLORS } from '../../../src/constants/colors';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
  
 export default function SortiesStockScreen() {
   const [sorties, setSorties] = useState<SortieStock[]>([]);
@@ -27,6 +28,7 @@ export default function SortiesStockScreen() {
   const [form, setForm] = useState({ id_produit: 0, quantite: '', motif: 'perte' });
   const [searchProduit, setSearchProduit] = useState('');
   const [saving, setSaving] = useState(false);
+  const history = useNavigationHistory();
  
   const load = useCallback(async () => {
     try {

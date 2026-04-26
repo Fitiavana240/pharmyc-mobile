@@ -13,7 +13,7 @@ import { Employe, Role } from '../../../src/types';
 import { COLORS } from '../../../src/constants/colors';
 import { ROLES } from '../../../src/constants/roles';
 import { useAuth } from '../../../src/context/AuthContext';
-//import { useBackNavigation } from '../../../src/hooks/useBackNavigation';
+const { useNavigationHistory } = require('@/src/context/NavigationHistoryContext');
 
 const ROLE_LABELS: Record<string, string> = {
   vendeur: 'Vendeur', caissier: 'Caissier',
@@ -22,7 +22,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 export default function EmployeDetailScreen() {
   const router = useRouter();
-  //const { goBack } = useBackNavigation('/(app)/employes');
+  const history = useNavigationHistory();
   const { user } = useAuth();
   const { id } = useLocalSearchParams<{ id: string }>();
   const employeId = parseId(id);
@@ -42,7 +42,7 @@ export default function EmployeDetailScreen() {
   const estProprietaire = user?.role === ROLES.PROPRIETAIRE || user?.role === ROLES.ADMIN;
 
   useEffect(() => {
-    if (!employeId) { Alert.alert('Erreur', 'ID invalide'); router.back(); return; }
+    if (!employeId) { Alert.alert('Erreur', 'ID invalide'); history.goBack(); return; }
 
     Promise.all([
       utilisateurService.getEmploye(employeId),
@@ -56,7 +56,7 @@ export default function EmployeDetailScreen() {
       setRoles(roleRes.data.filter((r: Role) => !['admin', 'proprietaire'].includes(r.name)));
     }).catch(() => {
       Alert.alert('Erreur', 'Employé introuvable');
-      router.back();
+      history.goBack();
     }).finally(() => setLoading(false));
   }, [employeId]);
 
@@ -93,7 +93,7 @@ export default function EmployeDetailScreen() {
       setNouveauMdp('');
       Alert.alert('✅', 'Employé mis à jour');
       // ✅ Remplacement par la liste des employés
-      router.back();
+      history.goBack();
     } catch (e: any) {
       Alert.alert('Erreur', e.response?.data?.detail || 'Erreur lors de la mise à jour');
     } finally {
@@ -108,7 +108,7 @@ export default function EmployeDetailScreen() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={d.header}>
-        <TouchableOpacity onPress={router.back}>
+        <TouchableOpacity onPress={history.goBack}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={d.title} numberOfLines={1}>{employe.nom}</Text>

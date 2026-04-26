@@ -6,9 +6,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { rapportService } from '../../../src/services/rapportService';
 import { COLORS }          from '../../../src/constants/colors';
 import { useDevise }       from '../../../src/context/DeviseContext';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
 
 export default function RapportClientsTopScreen() {
   const router     = useRouter();
+  const history    = useNavigationHistory();
   const { format } = useDevise();
   const today      = new Date();
   const [data, setData]     = useState<any>(null);
@@ -28,7 +30,7 @@ export default function RapportClientsTopScreen() {
   return (
     <ScrollView style={rct.container}>
       <View style={rct.header}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => history.goBack()}>
           <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
         </TouchableOpacity>
         <Text style={rct.title}>Top clients</Text>

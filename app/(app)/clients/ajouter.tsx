@@ -10,10 +10,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { clientService } from '../../../src/services/clientService';
 import { showSuccess, showError } from '../../../src/utils/notification';
 import { COLORS } from '../../../src/constants/colors';
-//import { useBackNavigation } from '@/src/hooks/useBackNavigation';
+import { useNavigationHistory } from '@/src/context/NavigationHistoryContext';
+
  
 export default function AjouterClientScreen() {
   const router = useRouter();
+  const history = useNavigationHistory();
   const [form, setForm] = useState({
     nom: '',
     telephone: '',
@@ -44,7 +46,7 @@ export default function AjouterClientScreen() {
         adresse: form.adresse.trim() || undefined,
       });
       showSuccess(`Client "${res.data.nom}" créé !`);
-      router.replace(`/(app)/clients/${res.data.id}`);
+      history.replace(`/(app)/clients/${res.data.id}`);
     } catch (error: any) {
       showError(error.message);
     } finally {
@@ -60,7 +62,7 @@ export default function AjouterClientScreen() {
       <View style={{ flex: 1, backgroundColor: COLORS.background }}>
         {/* Header */}
         <View style={ac.header}>
-          <TouchableOpacity onPress={() => router.back()}>
+          <TouchableOpacity onPress={() => history.goBack()}>
             <Ionicons name="arrow-back" size={24} color={COLORS.secondary} />
           </TouchableOpacity>
           <Text style={ac.title}>Nouveau client</Text>

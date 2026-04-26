@@ -170,7 +170,7 @@ export default function ProduitsScreen() {
                 <View style={pl.actions}>
                   <TouchableOpacity
                     style={pl.actionEdit}
-                    onPress={() => history.replace(`/(app)/produits/modifier/${item.id}` as any)}
+                    onPress={() => history.push(`/(app)/produits/modifier/${item.id}`)}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
                     <Ionicons name="pencil" size={15} color={COLORS.primary} />
